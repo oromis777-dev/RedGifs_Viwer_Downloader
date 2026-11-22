@@ -1,0 +1,94 @@
+<resources>
+    <string name="app_name">RedFlow</string>
+
+    <!-- Navigation -->
+    <string name="nav_explore">Огляд</string>
+    <string name="nav_search">Пошук</string>
+    <string name="nav_downloads">Завантаження</string>
+
+    <!-- Explore -->
+    <string name="tab_trending">Тренди</string>
+    <string name="tab_top_week">Топ тижня</string>
+    <string name="tab_latest">Нові</string>
+    <string name="view_mode_grid">Сітка</string>
+    <string name="view_mode_feed">Стрічка</string>
+    <string name="cd_switch_view_mode">Перемкнути режим відображення</string>
+    <string name="cd_refresh">Оновити стрічку</string>
+    <string name="cd_back">Назад</string>
+    <string name="cd_download_media">Завантажити відео</string>
+    <string name="cd_toggle_audio">Увімкнути або вимкнути звук</string>
+    <string name="cd_share_media">Поділитися посиланням</string>
+    <string name="cd_open_creator">Відкрити профіль автора</string>
+    <string name="cd_play_pause">Відтворити або призупинити</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">Пошук відео або тегів…</string>
+    <string name="search_trending_tags">Популярні теги</string>
+    <string name="search_suggestions">Підказки тегів</string>
+    <string name="search_empty_title">Знайдіть улюблені відео</string>
+    <string name="search_empty_subtitle">Введіть запит або оберіть популярний тег нижче</string>
+    <string name="search_no_results">Нічого не знайдено за вашим запитом</string>
+    <string name="sort_trending">Тренди</string>
+    <string name="sort_best">Найкращі</string>
+    <string name="sort_latest">Нові</string>
+    <string name="media_type_video">Відео</string>
+    <string name="media_type_image">Фото</string>
+    <string name="cd_clear_search">Очистити пошук</string>
+
+    <!-- Quality Sheet -->
+    <string name="quality_sheet_title">Оберіть якість завантаження</string>
+    <string name="quality_sheet_subtitle">Файл збережеться в галереї Movies/RedGifs</string>
+    <string name="quality_hd_title">HD — Висока якість</string>
+    <string name="quality_hd_desc">Оригінальна чіткість MP4</string>
+    <string name="quality_sd_title">SD — Стандартна якість</string>
+    <string name="quality_sd_desc">Швидше завантаження, менше трафіку</string>
+    <string name="quality_remember_choice">Запам\'ятати вибір для швидкого збереження</string>
+
+    <!-- Downloads -->
+    <string name="downloads_title">Менеджер завантажень</string>
+    <string name="downloads_filter_active">Активні</string>
+    <string name="downloads_filter_completed">Завершені</string>
+    <string name="downloads_filter_failed">Помилки</string>
+    <string name="downloads_limit_label">Одночасних потоків</string>
+    <string name="downloads_default_quality_label">Якість за замовчуванням</string>
+    <string name="downloads_quality_ask">Питати</string>
+    <string name="downloads_empty_title">Черга завантажень порожня</string>
+    <string name="downloads_empty_subtitle">Натисніть іконку завантаження на будь-якому відео — воно з\'явиться тут і збережеться в Movies/RedGifs</string>
+    <string name="downloads_status_queued">У черзі</string>
+    <string name="downloads_status_downloading">Завантаження</string>
+    <string name="downloads_status_paused">На паузі</string>
+    <string name="downloads_status_completed">Збережено в галерею</string>
+    <string name="downloads_status_failed">Помилка</string>
+    <string name="downloads_action_pause">Пауза</string>
+    <string name="downloads_action_resume">Відновити</string>
+    <string name="downloads_action_retry">Повторити</string>
+    <string name="downloads_action_cancel">Скасувати</string>
+    <string name="downloads_action_open">Відкрити</string>
+    <string name="downloads_action_share">Поділитися</string>
+    <string name="downloads_action_delete">Видалити</string>
+    <string name="downloads_pause_all">Пауза всі</string>
+    <string name="downloads_resume_all">Відновити всі</string>
+    <string name="downloads_clear_completed">Очистити список</string>
+    <string name="downloads_delete_dialog_title">Видалити запис?</string>
+    <string name="downloads_delete_list_only">Лише зі списку</string>
+    <string name="downloads_delete_with_file">І файл із галереї</string>
+    <string name="action_cancel">Скасувати</string>
+
+    <!-- Creator Profile -->
+    <string name="creator_followers">Підписники</string>
+    <string name="creator_views">Перегляди</string>
+    <string name="creator_videos">Публікації</string>
+    <string name="creator_verified">Верифіковано</string>
+
+    <!-- Errors & Notifications -->
+    <string name="error_generic">Не вдалося завантажити дані. Перевірте підключення до інтернету.</string>
+    <string name="action_retry">Спробувати знову</string>
+    <string name="snackbar_download_queued">Додано до черги завантажень (%1$s)</string>
+    <string name="snackbar_download_exists">Це відео вже завантажується або збережено</string>
+    <string name="notif_channel_name">Менеджер завантажень</string>
+    <string name="notif_channel_desc">Відображає прогрес завантаження відео у фоні</string>
+    <string name="notif_title_active">Завантаження відео (%1$d)</string>
+    <string name="notif_title_done">Завантаження завершено</string>
+    <string name="notif_action_pause_all">Пауза</string>
+    <string name="notif_action_cancel_all">Скасувати</string>
+</resources>

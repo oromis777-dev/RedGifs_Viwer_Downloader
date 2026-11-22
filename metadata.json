@@ -1,0 +1,6 @@
+{
+  "name": "RedFlow",
+  "description": "Кінематографічний клієнт перегляду відео RedGifs API v2 з перемиканням сітки та вертикальної стрічки і фоновим менеджером завантажень.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
