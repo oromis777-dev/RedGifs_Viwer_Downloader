@@ -16,7 +16,7 @@ class RedGifsRepository(
     suspend fun fetchFeed(
         category: FeedCategory,
         page: Int = 1,
-        count: Int = 30
+        count: Int = 20
     ): Result<PagedMediaResult> = withContext(Dispatchers.IO) {
         runCatching {
             val response = when (category) {
@@ -69,10 +69,10 @@ class RedGifsRepository(
         order: SearchOrder,
         contentType: MediaContentType,
         page: Int = 1,
-        count: Int = 30
+        count: Int = 20
     ): Result<PagedMediaResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleaned = query.trim().ifBlank { null }
+            val cleaned = query.trim().removePrefix("#").trim().ifBlank { null }
             val response = api.searchGifs(
                 searchText = cleaned,
                 order = order.apiValue,
@@ -87,29 +87,40 @@ class RedGifsRepository(
     suspend fun fetchTrendingTags(): Result<List<TagInfo>> = withContext(Dispatchers.IO) {
         runCatching {
             api.getTrendingTags().tags
-                .filter { it.name.isNotBlank() }
-                .map { TagInfo(name = it.name, count = it.count) }
+                .orEmpty()
+                .filterNotNull()
+                .mapNotNull { dto ->
+                    val name = dto.name?.trim().orEmpty()
+                    if (name.isBlank()) null else TagInfo(name = name, count = dto.count ?: 0L)
+                }
         }
     }
 
     suspend fun fetchTagSuggestions(query: String): Result<List<String>> = withContext(Dispatchers.IO) {
         runCatching {
-            if (query.trim().length < 2) return@runCatching emptyList()
-            api.getTagSuggestions(query.trim()).filter { it.isNotBlank() }.take(12)
+            val cleaned = query.trim().removePrefix("#").trim()
+            if (cleaned.length < 2) return@runCatching emptyList()
+            api.getTagSuggestions(cleaned)
+                .filterNotNull()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(12)
         }
     }
 
     suspend fun fetchCreatorProfile(username: String): Result<CreatorProfile> = withContext(Dispatchers.IO) {
         runCatching {
             val dto = api.getUserProfile(username)
+            val resolvedUsername = dto.username?.takeIf { it.isNotBlank() } ?: username
             CreatorProfile(
-                username = dto.username.ifBlank { username },
-                displayName = dto.name?.takeIf { it.isNotBlank() } ?: dto.username.ifBlank { username },
+                username = resolvedUsername,
+                displayName = dto.name?.takeIf { it.isNotBlank() } ?: resolvedUsername,
                 description = dto.description.orEmpty().trim(),
-                followers = dto.followers,
-                views = dto.views,
-                mediaCount = dto.gifs,
-                verified = dto.verified,
+                followers = dto.followers ?: 0L,
+                views = dto.views ?: 0L,
+                mediaCount = dto.gifs ?: 0,
+                verified = dto.verified ?: false,
                 avatarUrl = dto.profileImageUrl
             )
         }
@@ -118,7 +129,7 @@ class RedGifsRepository(
     suspend fun fetchCreatorMedia(
         username: String,
         page: Int = 1,
-        count: Int = 30
+        count: Int = 20
     ): Result<PagedMediaResult> = withContext(Dispatchers.IO) {
         runCatching {
             val response = api.searchUserMedia(
@@ -133,38 +144,55 @@ class RedGifsRepository(
     }
 
     private fun GifsSearchResponseDto.toPagedResult(fallbackPage: Int): PagedMediaResult {
-        val userMap = users.associateBy { it.username.lowercase() }
+        val userMap = users
+            .orEmpty()
+            .filterNotNull()
+            .filter { !it.username.isNullOrBlank() }
+            .associateBy { it.username!!.lowercase() }
+
         val mapped = gifs
-            .filter { it.id.isNotBlank() && (it.urls.hd != null || it.urls.sd != null || it.urls.poster != null) }
-            .map { dto ->
-                val user = userMap[dto.userName.lowercase()]
+            .orEmpty()
+            .filterNotNull()
+            .mapNotNull { dto ->
+                val id = dto.id?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val urls = dto.urls ?: GifUrlsDto()
+                if (urls.hd == null && urls.sd == null && urls.poster == null && urls.thumbnail == null) {
+                    return@mapNotNull null
+                }
+                val rawUser = dto.userName?.takeIf { it.isNotBlank() } ?: "creator"
+                val user = userMap[rawUser.lowercase()]
+                val hasVideoUrl = !urls.sd.isNullOrBlank() || !urls.hd.isNullOrBlank() || !urls.silent.isNullOrBlank()
+                val isImageItem = (dto.type == 2) || !hasVideoUrl
+
                 MediaItem(
-                    id = dto.id,
-                    authorUsername = dto.userName.ifBlank { "creator" },
-                    authorDisplayName = user?.name?.takeIf { it.isNotBlank() }
-                        ?: dto.userName.ifBlank { "RedGifs" },
+                    id = id,
+                    authorUsername = rawUser,
+                    authorDisplayName = user?.name?.takeIf { it.isNotBlank() } ?: rawUser,
                     authorAvatarUrl = user?.profileImageUrl,
-                    authorVerified = dto.verified || (user?.verified == true),
-                    hdUrl = dto.urls.hd,
-                    sdUrl = dto.urls.sd ?: dto.urls.silent,
-                    posterUrl = dto.urls.poster,
-                    thumbnailUrl = dto.urls.thumbnail ?: dto.urls.vthumbnail,
-                    durationSec = dto.duration,
-                    hasAudio = dto.hasAudio,
-                    width = dto.width,
-                    height = dto.height,
-                    views = dto.views,
-                    likes = dto.likes,
-                    tags = dto.tags.filter { it.isNotBlank() },
-                    isImage = dto.type == 2,
-                    createDateEpochSec = dto.createDate
+                    authorVerified = (dto.verified == true) || (user?.verified == true),
+                    hdUrl = urls.hd,
+                    sdUrl = urls.sd ?: urls.silent,
+                    posterUrl = urls.poster,
+                    thumbnailUrl = urls.thumbnail ?: urls.vthumbnail,
+                    durationSec = dto.duration ?: 0.0,
+                    hasAudio = dto.hasAudio ?: false,
+                    width = dto.width ?: 720,
+                    height = dto.height ?: 1280,
+                    views = dto.views ?: 0L,
+                    likes = dto.likes ?: 0L,
+                    tags = dto.tags.orEmpty().filterNotNull().map { it.trim() }.filter { it.isNotBlank() },
+                    isImage = isImageItem,
+                    createDateEpochSec = dto.createDate ?: 0L
                 )
             }
+
+        val resolvedPage = page?.takeIf { it > 0 } ?: fallbackPage
+        val resolvedTotalPages = (pages ?: 1).coerceAtLeast(1)
         return PagedMediaResult(
             items = mapped,
-            page = if (page > 0) page else fallbackPage,
-            totalPages = pages.coerceAtLeast(1),
-            totalItems = total
+            page = resolvedPage,
+            totalPages = resolvedTotalPages,
+            totalItems = total ?: mapped.size
         )
     }
 }

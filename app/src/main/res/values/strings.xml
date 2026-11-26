@@ -4,6 +4,7 @@
     <!-- Navigation -->
     <string name="nav_explore">Огляд</string>
     <string name="nav_search">Пошук</string>
+    <string name="nav_bookmarks">Закладки</string>
     <string name="nav_downloads">Завантаження</string>
 
     <!-- Explore -->
@@ -12,14 +13,33 @@
     <string name="tab_latest">Нові</string>
     <string name="view_mode_grid">Сітка</string>
     <string name="view_mode_feed">Стрічка</string>
+    <string name="filter_hide_downloaded">Приховати скачані</string>
+    <string name="badge_downloaded">Завантажено</string>
     <string name="cd_switch_view_mode">Перемкнути режим відображення</string>
     <string name="cd_refresh">Оновити стрічку</string>
     <string name="cd_back">Назад</string>
     <string name="cd_download_media">Завантажити відео</string>
+    <string name="cd_toggle_bookmark">Додати або прибрати із закладок</string>
     <string name="cd_toggle_audio">Увімкнути або вимкнути звук</string>
     <string name="cd_share_media">Поділитися посиланням</string>
     <string name="cd_open_creator">Відкрити профіль автора</string>
     <string name="cd_play_pause">Відтворити або призупинити</string>
+
+    <!-- Bookmarks -->
+    <string name="bookmarks_title">Закладки</string>
+    <string name="bookmarks_tab_creators">Автори</string>
+    <string name="bookmarks_tab_videos">Відео</string>
+    <string name="bookmarks_tab_tags">Теги</string>
+    <string name="bookmarks_empty_creators_title">Немає збережених авторів</string>
+    <string name="bookmarks_empty_creators_subtitle">Відкрийте будь-який профіль автора і натисніть «В закладки»</string>
+    <string name="bookmarks_empty_videos_title">Немає обраних відео</string>
+    <string name="bookmarks_empty_videos_subtitle">Натискайте іконку закладки на картках або у вертикальній стрічці</string>
+    <string name="bookmarks_empty_tags_title">Немає улюблених тегів</string>
+    <string name="bookmarks_empty_tags_subtitle">Зберігайте теги на екрані пошуку для миттєвого доступу</string>
+    <string name="creator_bookmark_add">В закладки</string>
+    <string name="creator_bookmark_saved">У закладках</string>
+    <string name="snackbar_bookmark_added">Додано в закладки</string>
+    <string name="snackbar_bookmark_removed">Прибрано із закладок</string>
 
     <!-- Search -->
     <string name="search_placeholder">Пошук відео або тегів…</string>

@@ -1,0 +1,79 @@
+11-26 12:54:49.307  1000  4257  5957 D CommonApp-111-10230: init22
+11-26 12:54:49.308  1000  4257  5957 D CommonApp-111-10230: BaseApp init, mNetId 111 mIfIndex 37 network 111
+11-26 12:54:49.312  1000  4257  5957 D CommonApp-111-10230: choiceScoreWay
+11-26 12:54:49.312  1000  4257  5957 D CommonApp-111-10230: useTraditionalScore
+11-26 12:54:49.312  1000  4257  5957 D CommonApp-111-10230: initState
+11-26 12:54:49.313  1000  4257  5957 D CommonApp-111-10230: createScenarios
+11-26 12:54:49.313  1000  4257  5957 D CommonApp-111-10230: init end
+11-26 12:54:49.313  1000  4257  5957 D CommonApp-111-10230: CommonState enter
+11-26 12:54:49.313  1000  4257  5957 D CommonApp-111-10230: DefaultState EVENT_INIT_STATE_COMPLETE
+11-26 12:54:49.313  1000  4257  5957 D CommonApp-111-10230: startDataCollection
+11-26 12:54:49.313  1000  4257  5957 D CommonApp-111-10230: current network isn't cellular,not need enable modem report
+11-26 12:54:49.956  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 3 mTLD.uplink_packets + mTLD.downlink_packets > 10 avgRtt0
+11-26 12:54:49.957  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:54:49.957  1000  4257  5957 D CommonApp-111-10230: needNotify 77777
+11-26 12:54:50.937  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:54:50.937  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:54:51.977  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:54:51.978  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:54:52.981  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:54:52.981  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:54:54.008  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:54:54.008  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:54:55.039  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:54:55.039  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:54:56.054  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:54:56.054  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:54:57.081  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:54:58.103  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:54:59.130  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:00.150  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:01.175  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:02.198  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:03.231  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:55:03.240  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:04.254  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:55:04.254  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:05.269  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:55:05.269  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:06.297  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios low package
+11-26 12:55:07.321  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:08.343  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:09.366  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:10.393  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:11.414  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:12.442  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 5 mdnsScore=0
+11-26 12:55:12.442  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:13.462  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:14.486  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:15.511  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:16.534  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:55:16.534  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:17.558  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:55:17.558  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:18.583  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:55:18.583  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:19.627  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:55:19.627  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:20.630  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:55:20.630  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:21.655  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 1
+11-26 12:55:21.656  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:22.682  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 3 mTLD.uplink_packets + mTLD.downlink_packets > 10 avgRtt37
+11-26 12:55:22.682  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:23.703  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 5 mdnsScore=0
+11-26 12:55:23.703  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:24.729  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios low package
+11-26 12:55:25.754  1000  4257  5957 D CommonApp-111-10230: commonScoreStrategy scenarios 5 mdnsScore=0
+11-26 12:55:25.754  1000  4257  5957 D CommonApp-111-10230: notifyScoreChange appScene COMMON score 100
+11-26 12:55:26.774  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:27.802  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:28.823  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:29.849  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:30.874  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:31.903  1000  4257  5957 D CommonApp-111-10230: transport layer data is invalid
+11-26 12:55:32.696  1000  4257  5957 D CommonApp-111-10230: destory
+11-26 12:55:32.696  1000  4257  5957 D CommonApp-111-10230: stopDataCollection
+11-26 12:55:32.696  1000  4257  5957 D CommonApp-111-10230: current network isn't cellular,not need disable modem report
+11-26 12:55:32.697  1000  4257  5957 D CommonApp-111-10230: Remaining data save time: 0
+11-26 12:55:32.698  1000  4257  5957 D CommonApp-111-10230: CommonState exit

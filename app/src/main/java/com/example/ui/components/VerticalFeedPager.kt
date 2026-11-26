@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
@@ -63,9 +65,12 @@ fun VerticalFeedPager(
     items: List<MediaItem>,
     initialPage: Int,
     downloadsByGifId: Map<String, DownloadEntity>,
+    downloadedGifIds: Set<String>,
+    bookmarkedMediaIds: Set<String>,
     isMuted: Boolean,
     onToggleMute: () -> Unit,
     onDownloadClick: (MediaItem) -> Unit,
+    onBookmarkClick: (MediaItem) -> Unit,
     onAuthorClick: (String) -> Unit,
     onTagClick: (String) -> Unit,
     onShareClick: (MediaItem) -> Unit,
@@ -78,6 +83,8 @@ fun VerticalFeedPager(
         initialPage = safeInitial,
         pageCount = { items.size }
     )
+    // Один спільний ExoPlayer на всю вертикальну стрічку з дисковим кешем 120 МБ!
+    val sharedPlayer = rememberSharedFeedPlayer(isMuted = isMuted)
 
     LaunchedEffect(pagerState.settledPage, items.size) {
         if (items.isNotEmpty()) {
@@ -91,6 +98,7 @@ fun VerticalFeedPager(
     VerticalPager(
         state = pagerState,
         beyondViewportPageCount = 1,
+        key = { index -> items[index].id },
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
@@ -99,14 +107,16 @@ fun VerticalFeedPager(
         val item = items[page]
         val isActivePage = pagerState.settledPage == page
         val downloadState = downloadsByGifId[item.id]
+        val isDownloaded = item.id in downloadedGifIds || downloadState?.status == DownloadStatus.COMPLETED
+        val isBookmarked = item.id in bookmarkedMediaIds
 
         Box(modifier = Modifier.fillMaxSize()) {
-            VideoPlayerBox(
+            SharedVideoPlayerBox(
+                sharedPlayer = sharedPlayer,
                 videoUrl = item.bestPlaybackUrl,
                 posterUrl = item.bestPreviewUrl,
                 isImageOnly = item.isImage,
                 isActive = isActivePage,
-                isMuted = isMuted,
                 showSeekBar = true,
                 modifier = Modifier.fillMaxSize()
             )
@@ -127,7 +137,7 @@ fun VerticalFeedPager(
             // Права вертикальна скляна панель дій
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 12.dp, bottom = 72.dp)
@@ -161,36 +171,64 @@ fun VerticalFeedPager(
                     }
                 }
 
-                // Кнопка завантаження з живим прогресом
+                // Кнопка закладки відео
                 FeedActionPill(
-                    label = when (downloadState?.status) {
-                        DownloadStatus.DOWNLOADING -> "${downloadState.progressPercent}%"
-                        DownloadStatus.COMPLETED -> "Готово"
-                        DownloadStatus.QUEUED -> "Черга"
+                    label = if (isBookmarked) "Збереж." else "Закладка",
+                    containerColor = if (isBookmarked) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        GlassScrim
+                    },
+                    testTag = "feed_bookmark_${item.id}",
+                    onClick = { onBookmarkClick(item) }
+                ) {
+                    Icon(
+                        imageVector = if (isBookmarked) {
+                            Icons.Rounded.Bookmark
+                        } else {
+                            Icons.Outlined.BookmarkBorder
+                        },
+                        contentDescription = stringResource(R.string.cd_toggle_bookmark),
+                        tint = if (isBookmarked) MaterialTheme.colorScheme.primary else Color.White,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+
+                // Кнопка завантаження з живим прогресом та постійним статусом
+                FeedActionPill(
+                    label = when {
+                        downloadState?.status == DownloadStatus.DOWNLOADING -> "${downloadState.progressPercent}%"
+                        downloadState?.status == DownloadStatus.QUEUED -> "Черга"
+                        isDownloaded -> "Скачано"
                         else -> "Скачати"
                     },
-                    accent = downloadState == null || downloadState.status == DownloadStatus.FAILED,
+                    containerColor = when {
+                        isDownloaded -> Color(0xCC064E3B)
+                        downloadState == null || downloadState.status == DownloadStatus.FAILED ->
+                            MaterialTheme.colorScheme.primary
+                        else -> GlassScrim
+                    },
                     testTag = "feed_download_${item.id}",
                     onClick = { onDownloadClick(item) }
                 ) {
-                    when (downloadState?.status) {
-                        DownloadStatus.COMPLETED -> Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = stringResource(R.string.downloads_status_completed),
-                            tint = StatusSuccess,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        DownloadStatus.DOWNLOADING -> CircularProgressIndicator(
+                    when {
+                        downloadState?.status == DownloadStatus.DOWNLOADING -> CircularProgressIndicator(
                             progress = { downloadState.progressFraction },
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = Color.White.copy(alpha = 0.25f),
                             strokeWidth = 2.5.dp,
                             modifier = Modifier.size(24.dp)
                         )
-                        DownloadStatus.QUEUED -> CircularProgressIndicator(
+                        downloadState?.status == DownloadStatus.QUEUED -> CircularProgressIndicator(
                             color = MaterialTheme.colorScheme.secondary,
                             strokeWidth = 2.5.dp,
                             modifier = Modifier.size(22.dp)
+                        )
+                        isDownloaded -> Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = stringResource(R.string.badge_downloaded),
+                            tint = StatusSuccess,
+                            modifier = Modifier.size(24.dp)
                         )
                         else -> Icon(
                             imageVector = Icons.Rounded.Download,
@@ -204,7 +242,7 @@ fun VerticalFeedPager(
                 // Кнопка звуку
                 FeedActionPill(
                     label = if (isMuted) "Тихо" else "Звук",
-                    accent = false,
+                    containerColor = GlassScrim,
                     testTag = "feed_mute_${item.id}",
                     onClick = onToggleMute
                 ) {
@@ -223,7 +261,7 @@ fun VerticalFeedPager(
                 // Кнопка поширення
                 FeedActionPill(
                     label = "Поділ.",
-                    accent = false,
+                    containerColor = GlassScrim,
                     testTag = "feed_share_${item.id}",
                     onClick = { onShareClick(item) }
                 ) {
@@ -243,6 +281,33 @@ fun VerticalFeedPager(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 84.dp, bottom = 54.dp)
             ) {
+                if (isDownloaded) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xCC064E3B),
+                        border = BorderStroke(1.dp, StatusSuccess),
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = StatusSuccess,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(R.string.badge_downloaded),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.clickable { onAuthorClick(item.authorUsername) }
@@ -339,7 +404,7 @@ fun VerticalFeedPager(
 @Composable
 private fun FeedActionPill(
     label: String,
-    accent: Boolean,
+    containerColor: Color,
     testTag: String,
     onClick: () -> Unit,
     icon: @Composable () -> Unit
@@ -354,9 +419,7 @@ private fun FeedActionPill(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(
-                    if (accent) MaterialTheme.colorScheme.primary else GlassScrim
-                ),
+                .background(containerColor),
             contentAlignment = Alignment.Center
         ) {
             icon()

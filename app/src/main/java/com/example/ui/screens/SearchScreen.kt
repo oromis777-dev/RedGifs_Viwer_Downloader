@@ -34,11 +34,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -76,15 +80,23 @@ import com.example.ui.components.MediaGridCard
 import com.example.ui.components.VerticalFeedPager
 import com.example.ui.theme.GlassScrim
 import com.example.ui.theme.MonoMetricStyle
+import com.example.ui.theme.StatusSuccess
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel,
     isMuted: Boolean,
+    hideDownloaded: Boolean,
     downloadsByGifId: Map<String, DownloadEntity>,
+    downloadedGifIds: Set<String>,
+    bookmarkedMediaIds: Set<String>,
+    bookmarkedTagNamesLower: Set<String>,
+    onToggleHideDownloaded: () -> Unit,
     onToggleMute: () -> Unit,
     onDownloadClick: (MediaItem) -> Unit,
+    onBookmarkMediaClick: (MediaItem) -> Unit,
+    onToggleBookmarkTag: (String) -> Unit,
     onAuthorClick: (String) -> Unit,
     onShareClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier
@@ -92,19 +104,33 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    BackHandler(enabled = state.viewMode == FeedViewMode.VERTICAL_FEED && state.results.isNotEmpty()) {
+    val visibleResults = remember(state.results, hideDownloaded, downloadedGifIds) {
+        if (hideDownloaded) {
+            state.results.filter { it.id !in downloadedGifIds }
+        } else {
+            state.results
+        }
+    }
+
+    val activeTag = state.query.trim().removePrefix("#").trim()
+    val isCurrentTagBookmarked = activeTag.isNotBlank() && activeTag.lowercase() in bookmarkedTagNamesLower
+
+    BackHandler(enabled = state.viewMode == FeedViewMode.VERTICAL_FEED && visibleResults.isNotEmpty()) {
         viewModel.setViewMode(FeedViewMode.GRID)
     }
 
-    if (state.viewMode == FeedViewMode.VERTICAL_FEED && state.results.isNotEmpty()) {
+    if (state.viewMode == FeedViewMode.VERTICAL_FEED && visibleResults.isNotEmpty()) {
         Box(modifier = modifier.fillMaxSize()) {
             VerticalFeedPager(
-                items = state.results,
+                items = visibleResults,
                 initialPage = state.focusedIndex,
                 downloadsByGifId = downloadsByGifId,
+                downloadedGifIds = downloadedGifIds,
+                bookmarkedMediaIds = bookmarkedMediaIds,
                 isMuted = isMuted,
                 onToggleMute = onToggleMute,
                 onDownloadClick = onDownloadClick,
+                onBookmarkClick = onBookmarkMediaClick,
                 onAuthorClick = onAuthorClick,
                 onTagClick = { tag ->
                     viewModel.setViewMode(FeedViewMode.GRID)
@@ -157,7 +183,7 @@ fun SearchScreen(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
-        // Пошуковий рядок + перемикач режиму
+        // Пошуковий рядок + збереження тегу + перемикач режиму
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -216,7 +242,47 @@ fun SearchScreen(
                     .testTag("search_input_field")
             )
 
-            if (state.results.isNotEmpty()) {
+            // Кнопка збереження поточного тегу в закладки
+            if (activeTag.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isCurrentTagBookmarked) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (isCurrentTagBookmarked) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outline
+                        }
+                    ),
+                    modifier = Modifier
+                        .size(52.dp)
+                        .testTag("search_bookmark_tag_button")
+                        .clickable { onToggleBookmarkTag(activeTag) }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isCurrentTagBookmarked) {
+                                Icons.Rounded.Bookmark
+                            } else {
+                                Icons.Outlined.BookmarkBorder
+                            },
+                            contentDescription = stringResource(R.string.cd_toggle_bookmark),
+                            tint = if (isCurrentTagBookmarked) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.White
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (visibleResults.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -269,7 +335,7 @@ fun SearchScreen(
             }
         }
 
-        // Фільтри сортування і типу
+        // Фільтри сортування, типу та приховування завантажених
         LazyRow(
             contentPadding = PaddingValues(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -306,6 +372,29 @@ fun SearchScreen(
                     )
                 )
             }
+            item(key = "search_hide_downloaded") {
+                FilterChip(
+                    selected = hideDownloaded,
+                    onClick = onToggleHideDownloaded,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (hideDownloaded) {
+                                Icons.Rounded.VisibilityOff
+                            } else {
+                                Icons.Rounded.Visibility
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text(stringResource(R.string.filter_hide_downloaded)) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0x3310B981),
+                        selectedLabelColor = Color.White,
+                        selectedLeadingIconColor = StatusSuccess
+                    )
+                )
+            }
         }
 
         when {
@@ -318,7 +407,6 @@ fun SearchScreen(
                 }
             }
             !state.hasSearched -> {
-                // Популярні теги та підказка
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -422,7 +510,7 @@ fun SearchScreen(
                     }
                 }
             }
-            state.results.isEmpty() -> {
+            visibleResults.isEmpty() -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -439,10 +527,10 @@ fun SearchScreen(
             }
             else -> {
                 val gridState = rememberLazyStaggeredGridState()
-                val shouldLoadMore by remember(state.results.size) {
+                val shouldLoadMore by remember(visibleResults.size) {
                     derivedStateOf {
                         val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                        state.results.isNotEmpty() && last >= state.results.size - 6
+                        visibleResults.isNotEmpty() && last >= visibleResults.size - 6
                     }
                 }
                 LaunchedEffect(shouldLoadMore) {
@@ -466,17 +554,20 @@ fun SearchScreen(
                             .testTag("search_results_grid")
                     ) {
                         itemsIndexed(
-                            items = state.results,
+                            items = visibleResults,
                             key = { _, item -> item.id }
                         ) { index, item ->
                             MediaGridCard(
                                 item = item,
                                 downloadState = downloadsByGifId[item.id],
+                                isDownloaded = item.id in downloadedGifIds,
+                                isBookmarked = item.id in bookmarkedMediaIds,
                                 onClick = {
                                     viewModel.setFocusedIndex(index)
                                     viewModel.setViewMode(FeedViewMode.VERTICAL_FEED)
                                 },
                                 onDownloadClick = { onDownloadClick(item) },
+                                onBookmarkClick = { onBookmarkMediaClick(item) },
                                 onAuthorClick = { onAuthorClick(item.authorUsername) }
                             )
                         }

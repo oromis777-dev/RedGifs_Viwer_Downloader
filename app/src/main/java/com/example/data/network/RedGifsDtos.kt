@@ -5,17 +5,17 @@ import com.squareup.moshi.JsonClass
 
 @JsonClass(generateAdapter = true)
 data class AuthResponseDto(
-    @Json(name = "token") val token: String = ""
+    @Json(name = "token") val token: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class GifsSearchResponseDto(
-    @Json(name = "page") val page: Int = 1,
-    @Json(name = "pages") val pages: Int = 1,
-    @Json(name = "total") val total: Int = 0,
-    @Json(name = "gifs") val gifs: List<GifDto> = emptyList(),
-    @Json(name = "users") val users: List<UserDto> = emptyList(),
-    @Json(name = "tags") val tags: List<String> = emptyList()
+    @Json(name = "page") val page: Int? = null,
+    @Json(name = "pages") val pages: Int? = null,
+    @Json(name = "total") val total: Int? = null,
+    @Json(name = "gifs") val gifs: List<GifDto?>? = null,
+    @Json(name = "users") val users: List<UserDto?>? = null,
+    @Json(name = "tags") val tags: List<String?>? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -26,19 +26,19 @@ data class SingleGifResponseDto(
 
 @JsonClass(generateAdapter = true)
 data class GifDto(
-    @Json(name = "id") val id: String = "",
-    @Json(name = "createDate") val createDate: Long = 0L,
-    @Json(name = "hasAudio") val hasAudio: Boolean = false,
-    @Json(name = "width") val width: Int = 720,
-    @Json(name = "height") val height: Int = 1280,
-    @Json(name = "likes") val likes: Long = 0L,
-    @Json(name = "views") val views: Long = 0L,
-    @Json(name = "duration") val duration: Double = 0.0,
-    @Json(name = "tags") val tags: List<String> = emptyList(),
-    @Json(name = "verified") val verified: Boolean = false,
-    @Json(name = "userName") val userName: String = "",
-    @Json(name = "type") val type: Int = 1,
-    @Json(name = "urls") val urls: GifUrlsDto = GifUrlsDto()
+    @Json(name = "id") val id: String? = null,
+    @Json(name = "createDate") val createDate: Long? = null,
+    @Json(name = "hasAudio") val hasAudio: Boolean? = null,
+    @Json(name = "width") val width: Int? = null,
+    @Json(name = "height") val height: Int? = null,
+    @Json(name = "likes") val likes: Long? = null,
+    @Json(name = "views") val views: Long? = null,
+    @Json(name = "duration") val duration: Double? = null,
+    @Json(name = "tags") val tags: List<String?>? = null,
+    @Json(name = "verified") val verified: Boolean? = null,
+    @Json(name = "userName") val userName: String? = null,
+    @Json(name = "type") val type: Int? = null,
+    @Json(name = "urls") val urls: GifUrlsDto? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -53,25 +53,25 @@ data class GifUrlsDto(
 
 @JsonClass(generateAdapter = true)
 data class UserDto(
-    @Json(name = "username") val username: String = "",
+    @Json(name = "username") val username: String? = null,
     @Json(name = "name") val name: String? = null,
     @Json(name = "description") val description: String? = null,
-    @Json(name = "followers") val followers: Long = 0L,
-    @Json(name = "following") val following: Long = 0L,
-    @Json(name = "gifs") val gifs: Int = 0,
-    @Json(name = "views") val views: Long = 0L,
-    @Json(name = "verified") val verified: Boolean = false,
+    @Json(name = "followers") val followers: Long? = null,
+    @Json(name = "following") val following: Long? = null,
+    @Json(name = "gifs") val gifs: Int? = null,
+    @Json(name = "views") val views: Long? = null,
+    @Json(name = "verified") val verified: Boolean? = null,
     @Json(name = "profileImageUrl") val profileImageUrl: String? = null,
     @Json(name = "url") val url: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class TrendingTagsResponseDto(
-    @Json(name = "tags") val tags: List<TagDto> = emptyList()
+    @Json(name = "tags") val tags: List<TagDto?>? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class TagDto(
-    @Json(name = "name") val name: String = "",
-    @Json(name = "count") val count: Long = 0L
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "count") val count: Long? = null
 )

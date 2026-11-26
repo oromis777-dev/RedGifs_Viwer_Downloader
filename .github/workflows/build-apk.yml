@@ -45,7 +45,11 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        env:
+          GRADLE_OPTS: "-Djava.awt.headless=true"
+        run: |
+          gradle :app:assembleDebug --no-daemon --stacktrace
+          ls -lh app/build/outputs/apk/debug/*.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

@@ -21,7 +21,8 @@ data class UserPreferences(
     val maxConcurrentDownloads: Int = 2,
     val defaultDownloadQuality: DefaultDownloadQuality = DefaultDownloadQuality.ASK,
     val feedViewMode: FeedViewMode = FeedViewMode.GRID,
-    val autoplayMuted: Boolean = false
+    val autoplayMuted: Boolean = false,
+    val hideDownloadedInGrid: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -31,6 +32,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DEFAULT_DOWNLOAD_QUALITY = stringPreferencesKey("default_download_quality")
         val FEED_VIEW_MODE = stringPreferencesKey("feed_view_mode")
         val AUTOPLAY_MUTED = booleanPreferencesKey("autoplay_muted")
+        val HIDE_DOWNLOADED_IN_GRID = booleanPreferencesKey("hide_downloaded_in_grid")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.redFlowDataStore.data.map { prefs ->
@@ -42,7 +44,8 @@ class UserPreferencesRepository(private val context: Context) {
             feedViewMode = prefs[Keys.FEED_VIEW_MODE]
                 ?.let { runCatching { FeedViewMode.valueOf(it) }.getOrNull() }
                 ?: FeedViewMode.GRID,
-            autoplayMuted = prefs[Keys.AUTOPLAY_MUTED] ?: false
+            autoplayMuted = prefs[Keys.AUTOPLAY_MUTED] ?: false,
+            hideDownloadedInGrid = prefs[Keys.HIDE_DOWNLOADED_IN_GRID] ?: false
         )
     }
 
@@ -67,6 +70,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAutoplayMuted(muted: Boolean) {
         context.redFlowDataStore.edit { prefs ->
             prefs[Keys.AUTOPLAY_MUTED] = muted
+        }
+    }
+
+    suspend fun setHideDownloadedInGrid(hide: Boolean) {
+        context.redFlowDataStore.edit { prefs ->
+            prefs[Keys.HIDE_DOWNLOADED_IN_GRID] = hide
         }
     }
 }

@@ -35,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,22 +69,43 @@ import com.example.data.model.MediaItem
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.VerticalFeedPager
 import com.example.ui.theme.GlassScrim
+import com.example.ui.theme.StatusSuccess
 
 @Composable
 fun ExploreScreen(
     viewModel: ExploreViewModel,
     viewMode: FeedViewMode,
     isMuted: Boolean,
+    hideDownloaded: Boolean,
     downloadsByGifId: Map<String, DownloadEntity>,
+    downloadedGifIds: Set<String>,
+    bookmarkedMediaIds: Set<String>,
     onToggleViewMode: (FeedViewMode) -> Unit,
+    onToggleHideDownloaded: () -> Unit,
     onToggleMute: () -> Unit,
     onDownloadClick: (MediaItem) -> Unit,
+    onBookmarkClick: (MediaItem) -> Unit,
     onAuthorClick: (String) -> Unit,
     onTagClick: (String) -> Unit,
     onShareClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val visibleItems = remember(state.items, hideDownloaded, downloadedGifIds) {
+        if (hideDownloaded) {
+            state.items.filter { it.id !in downloadedGifIds }
+        } else {
+            state.items
+        }
+    }
+
+    // Якщо фільтр сховав більшість поточних елементів, автоматично підтягуємо наступну сторінку
+    LaunchedEffect(visibleItems.size, hideDownloaded, state.hasMore) {
+        if (hideDownloaded && visibleItems.size < 6 && state.hasMore && !state.isLoading && !state.isLoadingMore) {
+            viewModel.loadMore()
+        }
+    }
 
     BackHandler(enabled = viewMode == FeedViewMode.VERTICAL_FEED) {
         onToggleViewMode(FeedViewMode.GRID)
@@ -109,15 +132,18 @@ fun ExploreScreen(
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "explore_view_mode"
                 ) { mode ->
-                    if (mode == FeedViewMode.VERTICAL_FEED && state.items.isNotEmpty()) {
+                    if (mode == FeedViewMode.VERTICAL_FEED && visibleItems.isNotEmpty()) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             VerticalFeedPager(
-                                items = state.items,
+                                items = visibleItems,
                                 initialPage = state.focusedIndex,
                                 downloadsByGifId = downloadsByGifId,
+                                downloadedGifIds = downloadedGifIds,
+                                bookmarkedMediaIds = bookmarkedMediaIds,
                                 isMuted = isMuted,
                                 onToggleMute = onToggleMute,
                                 onDownloadClick = onDownloadClick,
+                                onBookmarkClick = onBookmarkClick,
                                 onAuthorClick = onAuthorClick,
                                 onTagClick = onTagClick,
                                 onShareClick = onShareClick,
@@ -126,13 +152,14 @@ fun ExploreScreen(
                                 modifier = Modifier.fillMaxSize()
                             )
 
-                            // Прозора верхня навігаційна панель поверх повноекранного відео
                             ExploreTopHeader(
                                 selectedCategory = state.category,
                                 viewMode = viewMode,
+                                hideDownloaded = hideDownloaded,
                                 overlayOnVideo = true,
                                 onSelectCategory = { viewModel.selectCategory(it) },
                                 onToggleViewMode = { onToggleViewMode(FeedViewMode.GRID) },
+                                onToggleHideDownloaded = onToggleHideDownloaded,
                                 onRefresh = { viewModel.refresh() },
                                 modifier = Modifier.align(Alignment.TopCenter)
                             )
@@ -142,21 +169,26 @@ fun ExploreScreen(
                             ExploreTopHeader(
                                 selectedCategory = state.category,
                                 viewMode = viewMode,
+                                hideDownloaded = hideDownloaded,
                                 overlayOnVideo = false,
                                 onSelectCategory = { viewModel.selectCategory(it) },
                                 onToggleViewMode = { onToggleViewMode(FeedViewMode.VERTICAL_FEED) },
+                                onToggleHideDownloaded = onToggleHideDownloaded,
                                 onRefresh = { viewModel.refresh() }
                             )
 
                             ExploreGridContent(
-                                items = state.items,
+                                items = visibleItems,
                                 isLoadingMore = state.isLoadingMore,
                                 downloadsByGifId = downloadsByGifId,
+                                downloadedGifIds = downloadedGifIds,
+                                bookmarkedMediaIds = bookmarkedMediaIds,
                                 onCardClick = { index ->
                                     viewModel.setFocusedIndex(index)
                                     onToggleViewMode(FeedViewMode.VERTICAL_FEED)
                                 },
                                 onDownloadClick = onDownloadClick,
+                                onBookmarkClick = onBookmarkClick,
                                 onAuthorClick = onAuthorClick,
                                 onLoadMore = { viewModel.loadMore() },
                                 modifier = Modifier.weight(1f)
@@ -173,9 +205,11 @@ fun ExploreScreen(
 private fun ExploreTopHeader(
     selectedCategory: FeedCategory,
     viewMode: FeedViewMode,
+    hideDownloaded: Boolean,
     overlayOnVideo: Boolean,
     onSelectCategory: (FeedCategory) -> Unit,
     onToggleViewMode: () -> Unit,
+    onToggleHideDownloaded: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -274,7 +308,8 @@ private fun ExploreTopHeader(
         Spacer(modifier = Modifier.height(10.dp))
 
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             items(FeedCategory.entries) { category ->
                 val selected = category == selectedCategory
@@ -305,6 +340,49 @@ private fun ExploreTopHeader(
                     )
                 }
             }
+
+            // Фільтр «Приховати скачані»
+            if (!overlayOnVideo) {
+                item(key = "filter_hide_downloaded") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (hideDownloaded) {
+                            Color(0x3310B981)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (hideDownloaded) StatusSuccess else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .testTag("explore_hide_downloaded_toggle")
+                            .clickable(onClick = onToggleHideDownloaded)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (hideDownloaded) {
+                                    Icons.Rounded.VisibilityOff
+                                } else {
+                                    Icons.Rounded.Visibility
+                                },
+                                contentDescription = null,
+                                tint = if (hideDownloaded) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.filter_hide_downloaded),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (hideDownloaded) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -314,8 +392,11 @@ private fun ExploreGridContent(
     items: List<MediaItem>,
     isLoadingMore: Boolean,
     downloadsByGifId: Map<String, DownloadEntity>,
+    downloadedGifIds: Set<String>,
+    bookmarkedMediaIds: Set<String>,
     onCardClick: (Int) -> Unit,
     onDownloadClick: (MediaItem) -> Unit,
+    onBookmarkClick: (MediaItem) -> Unit,
     onAuthorClick: (String) -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier
@@ -357,8 +438,11 @@ private fun ExploreGridContent(
                 MediaGridCard(
                     item = item,
                     downloadState = downloadsByGifId[item.id],
+                    isDownloaded = item.id in downloadedGifIds,
+                    isBookmarked = item.id in bookmarkedMediaIds,
                     onClick = { onCardClick(index) },
                     onDownloadClick = { onDownloadClick(item) },
+                    onBookmarkClick = { onBookmarkClick(item) },
                     onAuthorClick = { onAuthorClick(item.authorUsername) }
                 )
             }

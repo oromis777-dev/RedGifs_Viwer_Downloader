@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Photo
@@ -29,17 +31,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Scale
 import com.example.R
 import com.example.data.local.DownloadEntity
 import com.example.data.local.DownloadStatus
@@ -53,15 +59,38 @@ import com.example.ui.theme.StatusSuccess
 fun MediaGridCard(
     item: MediaItem,
     downloadState: DownloadEntity?,
+    isDownloaded: Boolean,
+    isBookmarked: Boolean,
     onClick: () -> Unit,
     onDownloadClick: () -> Unit,
+    onBookmarkClick: () -> Unit,
     onAuthorClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val thumbUrl = item.gridThumbnailUrl
+    val imageRequest = remember(thumbUrl) {
+        ImageRequest.Builder(context)
+            .data(thumbUrl)
+            .size(540, 720)
+            .scale(Scale.FIT)
+            .allowRgb565(true)
+            .build()
+    }
+
+    val effectiveDownloaded = isDownloaded || downloadState?.status == DownloadStatus.COMPLETED
+
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            width = if (effectiveDownloaded) 1.5.dp else 1.dp,
+            color = if (effectiveDownloaded) {
+                StatusSuccess.copy(alpha = 0.75f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
         modifier = modifier
             .fillMaxWidth()
             .testTag("media_card_${item.id}")
@@ -73,23 +102,23 @@ fun MediaGridCard(
                 .aspectRatio(item.aspectRatio)
         ) {
             AsyncImage(
-                model = item.bestPreviewUrl,
+                model = imageRequest,
                 contentDescription = item.displayTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Верхній легкий градієнт для читабельності бейджів
-            Box(
+            // Верхній градієнт + тривалість + закладка + завантаження
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)
+                            colors = listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
                         )
                     )
-                    .padding(8.dp)
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -129,56 +158,122 @@ fun MediaGridCard(
                         }
                     }
 
-                    // Кнопка швидкого завантаження або статус
-                    IconButton(
-                        onClick = onDownloadClick,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("grid_download_${item.id}")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Box(
+                        // Кнопка закладки відео
+                        IconButton(
+                            onClick = onBookmarkClick,
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(GlassScrim),
-                            contentAlignment = Alignment.Center
+                                .size(40.dp)
+                                .testTag("grid_bookmark_${item.id}")
                         ) {
-                            when (downloadState?.status) {
-                                DownloadStatus.COMPLETED -> Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = stringResource(R.string.downloads_status_completed),
-                                    tint = StatusSuccess,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                DownloadStatus.DOWNLOADING -> {
-                                    CircularProgressIndicator(
-                                        progress = { downloadState.progressFraction },
-                                        color = MaterialTheme.colorScheme.primary,
-                                        trackColor = Color.White.copy(alpha = 0.2f),
-                                        strokeWidth = 2.5.dp,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                DownloadStatus.QUEUED -> {
-                                    CircularProgressIndicator(
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                else -> Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = stringResource(R.string.cd_download_media),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(GlassScrim),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isBookmarked) {
+                                        Icons.Rounded.Bookmark
+                                    } else {
+                                        Icons.Outlined.BookmarkBorder
+                                    },
+                                    contentDescription = stringResource(R.string.cd_toggle_bookmark),
+                                    tint = if (isBookmarked) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.White
+                                    },
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
+                        }
+
+                        // Кнопка швидкого завантаження або статус
+                        IconButton(
+                            onClick = onDownloadClick,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("grid_download_${item.id}")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(GlassScrim),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    downloadState?.status == DownloadStatus.DOWNLOADING -> {
+                                        CircularProgressIndicator(
+                                            progress = { downloadState.progressFraction },
+                                            color = MaterialTheme.colorScheme.primary,
+                                            trackColor = Color.White.copy(alpha = 0.2f),
+                                            strokeWidth = 2.5.dp,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    downloadState?.status == DownloadStatus.QUEUED -> {
+                                        CircularProgressIndicator(
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                    effectiveDownloaded -> Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = stringResource(R.string.badge_downloaded),
+                                        tint = StatusSuccess,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    else -> Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = stringResource(R.string.cd_download_media),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Яскравий зелений бейдж «Завантажено»
+                if (effectiveDownloaded) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xCC064E3B),
+                        border = BorderStroke(1.dp, StatusSuccess),
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .testTag("badge_downloaded_${item.id}")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = StatusSuccess,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.badge_downloaded),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White
+                            )
                         }
                     }
                 }
             }
 
-            // Нижня кінематографічна плашка з автором і переглядами
+            // Нижня плашка з автором і переглядами
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -191,7 +286,7 @@ fun MediaGridCard(
                             )
                         )
                     )
-                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .padding(horizontal = 10.dp, vertical = 9.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

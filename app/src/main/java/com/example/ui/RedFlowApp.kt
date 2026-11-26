@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Search
@@ -64,11 +66,15 @@ import com.example.AppContainer
 import com.example.R
 import com.example.data.local.DownloadEntity
 import com.example.data.local.DownloadQuality
+import com.example.data.local.DownloadStatus
 import com.example.data.local.UserPreferences
+import com.example.data.model.CreatorProfile
 import com.example.data.model.DefaultDownloadQuality
 import com.example.data.model.MediaItem
 import com.example.download.EnqueueOutcome
 import com.example.ui.components.QualityPickerSheet
+import com.example.ui.screens.BookmarksScreen
+import com.example.ui.screens.BookmarksViewModel
 import com.example.ui.screens.CreatorProfileScreen
 import com.example.ui.screens.CreatorProfileViewModel
 import com.example.ui.screens.DownloadsScreen
@@ -82,6 +88,7 @@ import kotlinx.coroutines.launch
 object Routes {
     const val EXPLORE = "explore"
     const val SEARCH = "search"
+    const val BOOKMARKS = "bookmarks"
     const val DOWNLOADS = "downloads"
     const val CREATOR = "creator/{username}"
 
@@ -112,6 +119,13 @@ private val TOP_LEVEL_TABS = listOf(
         testTag = "nav_tab_search"
     ),
     TopLevelTab(
+        route = Routes.BOOKMARKS,
+        labelRes = R.string.nav_bookmarks,
+        selectedIcon = Icons.Rounded.Bookmark,
+        unselectedIcon = Icons.Outlined.BookmarkBorder,
+        testTag = "nav_tab_bookmarks"
+    ),
+    TopLevelTab(
         route = Routes.DOWNLOADS,
         labelRes = R.string.nav_downloads,
         selectedIcon = Icons.Rounded.Download,
@@ -136,6 +150,9 @@ fun RedFlowApp(
     val searchViewModel: SearchViewModel = viewModel(
         factory = SearchViewModel.factory(container.mediaRepository)
     )
+    val bookmarksViewModel: BookmarksViewModel = viewModel(
+        factory = BookmarksViewModel.factory(container.bookmarksRepository)
+    )
     val downloadsViewModel: DownloadsViewModel = viewModel(
         factory = DownloadsViewModel.factory(
             container.downloadCoordinator,
@@ -152,11 +169,31 @@ fun RedFlowApp(
     val activeDownloadsCount by container.downloadCoordinator.activeCountFlow.collectAsStateWithLifecycle(
         initialValue = 0
     )
+    val downloadedHistoryGifIds by container.bookmarksRepository.downloadedHistoryGifIds
+        .collectAsStateWithLifecycle(initialValue = emptySet())
+    val bookmarkedMediaIds by container.bookmarksRepository.bookmarkedMediaIds
+        .collectAsStateWithLifecycle(initialValue = emptySet())
+    val bookmarkedCreatorUsernames by container.bookmarksRepository.bookmarkedCreatorUsernames
+        .collectAsStateWithLifecycle(initialValue = emptySet())
+    val bookmarkedTagNamesLower by container.bookmarksRepository.bookmarkedTagNamesLower
+        .collectAsStateWithLifecycle(initialValue = emptySet())
 
     val downloadsByGifId: Map<String, DownloadEntity> = remember(allDownloads) {
         allDownloads
             .sortedByDescending { it.updatedAt }
             .associateBy { it.gifId }
+    }
+
+    // Постійний набір завантажених відео (історія + активні завершені)
+    val downloadedGifIds: Set<String> = remember(downloadedHistoryGifIds, allDownloads) {
+        buildSet {
+            addAll(downloadedHistoryGifIds)
+            allDownloads.forEach { entity ->
+                if (entity.status == DownloadStatus.COMPLETED) {
+                    add(entity.gifId)
+                }
+            }
+        }
     }
 
     var qualitySheetMedia by remember { mutableStateOf<MediaItem?>(null) }
@@ -177,7 +214,6 @@ fun RedFlowApp(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
-        // Продовжуємо завантаження незалежно від того, чи дозволив користувач сповіщення
         pendingDownloadAfterPermission?.let { (item, quality) ->
             pendingDownloadAfterPermission = null
             performEnqueue(item, quality)
@@ -207,6 +243,42 @@ fun RedFlowApp(
         }
     }
 
+    fun toggleMediaBookmark(item: MediaItem) {
+        coroutineScope.launch {
+            val added = container.bookmarksRepository.toggleMedia(item)
+            val msg = context.getString(
+                if (added) R.string.snackbar_bookmark_added else R.string.snackbar_bookmark_removed
+            )
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    fun toggleCreatorBookmark(profile: CreatorProfile) {
+        coroutineScope.launch {
+            val added = container.bookmarksRepository.toggleCreator(profile)
+            val msg = context.getString(
+                if (added) R.string.snackbar_bookmark_added else R.string.snackbar_bookmark_removed
+            )
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    fun toggleTagBookmark(tag: String) {
+        coroutineScope.launch {
+            val added = container.bookmarksRepository.toggleTag(tag)
+            val msg = context.getString(
+                if (added) R.string.snackbar_bookmark_added else R.string.snackbar_bookmark_removed
+            )
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    fun toggleHideDownloaded() {
+        coroutineScope.launch {
+            container.preferencesRepository.setHideDownloadedInGrid(!preferences.hideDownloadedInGrid)
+        }
+    }
+
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -229,7 +301,6 @@ fun RedFlowApp(
         }
     }
 
-    // Реакція на натискання сповіщення зі шторки Android
     LaunchedEffect(openDownloadsSignal) {
         if (openDownloadsSignal > 0) {
             navigateTopLevel(Routes.DOWNLOADS)
@@ -238,7 +309,12 @@ fun RedFlowApp(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showTopLevelNav = currentRoute in setOf(Routes.EXPLORE, Routes.SEARCH, Routes.DOWNLOADS)
+    val showTopLevelNav = currentRoute in setOf(
+        Routes.EXPLORE,
+        Routes.SEARCH,
+        Routes.BOOKMARKS,
+        Routes.DOWNLOADS
+    )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
@@ -327,18 +403,23 @@ fun RedFlowApp(
                                 viewModel = exploreViewModel,
                                 viewMode = preferences.feedViewMode,
                                 isMuted = preferences.autoplayMuted,
+                                hideDownloaded = preferences.hideDownloadedInGrid,
                                 downloadsByGifId = downloadsByGifId,
+                                downloadedGifIds = downloadedGifIds,
+                                bookmarkedMediaIds = bookmarkedMediaIds,
                                 onToggleViewMode = { newMode ->
                                     coroutineScope.launch {
                                         container.preferencesRepository.setFeedViewMode(newMode)
                                     }
                                 },
+                                onToggleHideDownloaded = { toggleHideDownloaded() },
                                 onToggleMute = {
                                     coroutineScope.launch {
                                         container.preferencesRepository.setAutoplayMuted(!preferences.autoplayMuted)
                                     }
                                 },
                                 onDownloadClick = { requestDownload(it) },
+                                onBookmarkClick = { toggleMediaBookmark(it) },
                                 onAuthorClick = { openCreatorProfile(it) },
                                 onTagClick = { openTagInSearch(it) },
                                 onShareClick = { shareMediaLink(context, it) }
@@ -349,14 +430,41 @@ fun RedFlowApp(
                             SearchScreen(
                                 viewModel = searchViewModel,
                                 isMuted = preferences.autoplayMuted,
+                                hideDownloaded = preferences.hideDownloadedInGrid,
                                 downloadsByGifId = downloadsByGifId,
+                                downloadedGifIds = downloadedGifIds,
+                                bookmarkedMediaIds = bookmarkedMediaIds,
+                                bookmarkedTagNamesLower = bookmarkedTagNamesLower,
+                                onToggleHideDownloaded = { toggleHideDownloaded() },
                                 onToggleMute = {
                                     coroutineScope.launch {
                                         container.preferencesRepository.setAutoplayMuted(!preferences.autoplayMuted)
                                     }
                                 },
                                 onDownloadClick = { requestDownload(it) },
+                                onBookmarkMediaClick = { toggleMediaBookmark(it) },
+                                onToggleBookmarkTag = { toggleTagBookmark(it) },
                                 onAuthorClick = { openCreatorProfile(it) },
+                                onShareClick = { shareMediaLink(context, it) }
+                            )
+                        }
+
+                        composable(Routes.BOOKMARKS) {
+                            BookmarksScreen(
+                                viewModel = bookmarksViewModel,
+                                isMuted = preferences.autoplayMuted,
+                                downloadsByGifId = downloadsByGifId,
+                                downloadedGifIds = downloadedGifIds,
+                                bookmarkedMediaIds = bookmarkedMediaIds,
+                                onToggleMute = {
+                                    coroutineScope.launch {
+                                        container.preferencesRepository.setAutoplayMuted(!preferences.autoplayMuted)
+                                    }
+                                },
+                                onDownloadClick = { requestDownload(it) },
+                                onBookmarkMediaClick = { toggleMediaBookmark(it) },
+                                onAuthorClick = { openCreatorProfile(it) },
+                                onTagClick = { openTagInSearch(it) },
                                 onShareClick = { shareMediaLink(context, it) }
                             )
                         }
@@ -380,14 +488,21 @@ fun RedFlowApp(
                             CreatorProfileScreen(
                                 viewModel = creatorVm,
                                 isMuted = preferences.autoplayMuted,
+                                hideDownloaded = preferences.hideDownloadedInGrid,
+                                isCreatorBookmarked = username.lowercase() in bookmarkedCreatorUsernames,
                                 downloadsByGifId = downloadsByGifId,
+                                downloadedGifIds = downloadedGifIds,
+                                bookmarkedMediaIds = bookmarkedMediaIds,
                                 onBack = { navController.popBackStack() },
+                                onToggleHideDownloaded = { toggleHideDownloaded() },
+                                onToggleBookmarkCreator = { toggleCreatorBookmark(it) },
                                 onToggleMute = {
                                     coroutineScope.launch {
                                         container.preferencesRepository.setAutoplayMuted(!preferences.autoplayMuted)
                                     }
                                 },
                                 onDownloadClick = { requestDownload(it) },
+                                onBookmarkMediaClick = { toggleMediaBookmark(it) },
                                 onTagClick = { tag ->
                                     navController.popBackStack()
                                     openTagInSearch(tag)

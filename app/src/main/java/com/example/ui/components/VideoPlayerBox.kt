@@ -45,7 +45,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -53,24 +53,86 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.RedFlowApplication
-import com.example.data.network.RedGifsAuthManager
 import com.example.ui.theme.GlassScrim
 import kotlinx.coroutines.delay
 
+/**
+ * Створює єдиний оптимізований ExoPlayer для всього VerticalFeedPager із дисковим LRU-кешем
+ * Media3 (120 МБ) та компактним буфером пам'яті — усуває фрізи при скролі.
+ */
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoPlayerBox(
+fun rememberSharedFeedPlayer(
+    isMuted: Boolean
+): ExoPlayer {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val exoPlayer = remember {
+        val cacheDataSourceFactory =
+            (context.applicationContext as RedFlowApplication).container.videoDataSourceFactory
+
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 1_500,
+                /* maxBufferMs = */ 12_000,
+                /* bufferForPlaybackMs = */ 450,
+                /* bufferForPlaybackAfterRebufferMs = */ 900
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheDataSourceFactory))
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                repeatMode = Player.REPEAT_MODE_ONE
+            }
+    }
+
+    LaunchedEffect(isMuted) {
+        exoPlayer.volume = if (isMuted) 0f else 1f
+    }
+
+    DisposableEffect(exoPlayer, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> exoPlayer.playWhenReady = false
+                Lifecycle.Event.ON_RESUME -> {
+                    if (exoPlayer.mediaItemCount > 0) {
+                        exoPlayer.playWhenReady = true
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            exoPlayer.release()
+        }
+    }
+
+    return exoPlayer
+}
+
+/**
+ * Легка відеоповерхня для сторінки VerticalPager:
+ * - Неактивні сторінки відображають лише статичний постер без створення медіакодеків.
+ * - Активна сторінка підключає єдиний спільний ExoPlayer.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun SharedVideoPlayerBox(
+    sharedPlayer: ExoPlayer,
     videoUrl: String?,
     posterUrl: String?,
     isImageOnly: Boolean,
     isActive: Boolean,
-    isMuted: Boolean,
     modifier: Modifier = Modifier,
     showSeekBar: Boolean = true
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
     if (isImageOnly || videoUrl.isNullOrBlank()) {
         Box(
             modifier = modifier
@@ -88,34 +150,57 @@ fun VideoPlayerBox(
         return
     }
 
+    // Неактивні сусідні сторінки — тільки легкий постер без жодного PlayerView!
+    if (!isActive) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!posterUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = posterUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        return
+    }
+
     var isBuffering by remember(videoUrl) { mutableStateOf(true) }
     var isFirstFrameRendered by remember(videoUrl) { mutableStateOf(false) }
     var isUserPaused by remember(videoUrl) { mutableStateOf(false) }
     var positionMs by remember(videoUrl) { mutableLongStateOf(0L) }
     var durationMs by remember(videoUrl) { mutableLongStateOf(0L) }
 
-    val exoPlayer = remember(videoUrl) {
-        val okHttp = (context.applicationContext as RedFlowApplication).container.mediaOkHttpClient
-        val dataSourceFactory = OkHttpDataSource.Factory(okHttp)
-            .setUserAgent(RedGifsAuthManager.USER_AGENT)
-            .setDefaultRequestProperties(mapOf("Referer" to "https://www.redgifs.com/"))
+    LaunchedEffect(videoUrl, sharedPlayer) {
+        isFirstFrameRendered = false
+        isBuffering = true
+        isUserPaused = false
+        positionMs = 0L
+        durationMs = 0L
 
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .build()
-            .apply {
-                repeatMode = Player.REPEAT_MODE_ONE
-                setMediaItem(ExoMediaItem.fromUri(videoUrl))
-                prepare()
-            }
+        val currentUri = sharedPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
+        if (currentUri != videoUrl) {
+            sharedPlayer.stop()
+            sharedPlayer.setMediaItem(ExoMediaItem.fromUri(videoUrl))
+            sharedPlayer.prepare()
+        } else {
+            isFirstFrameRendered = true
+            isBuffering = false
+        }
+        sharedPlayer.playWhenReady = true
     }
 
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(sharedPlayer, videoUrl) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
-                    durationMs = exoPlayer.duration.coerceAtLeast(0L)
+                    durationMs = sharedPlayer.duration.coerceAtLeast(0L)
                 }
             }
 
@@ -124,50 +209,23 @@ fun VideoPlayerBox(
                 isBuffering = false
             }
         }
-        exoPlayer.addListener(listener)
-
-        val lifecycleObserver = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> exoPlayer.playWhenReady = false
-                Lifecycle.Event.ON_RESUME -> {
-                    if (isActive && !isUserPaused) {
-                        exoPlayer.playWhenReady = true
-                    }
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
-
+        sharedPlayer.addListener(listener)
         onDispose {
-            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
+            sharedPlayer.removeListener(listener)
         }
     }
 
-    LaunchedEffect(isActive, isUserPaused) {
-        if (isActive && !isUserPaused) {
-            exoPlayer.playWhenReady = true
-        } else {
-            exoPlayer.playWhenReady = false
-            if (!isActive) {
-                isUserPaused = false
-            }
-        }
+    LaunchedEffect(isUserPaused) {
+        sharedPlayer.playWhenReady = !isUserPaused
     }
 
-    LaunchedEffect(isMuted) {
-        exoPlayer.volume = if (isMuted) 0f else 1f
-    }
-
-    LaunchedEffect(isActive, showSeekBar, exoPlayer) {
+    LaunchedEffect(videoUrl, showSeekBar, isUserPaused) {
         if (!showSeekBar) return@LaunchedEffect
-        while (isActive) {
-            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            val dur = exoPlayer.duration
+        while (!isUserPaused) {
+            positionMs = sharedPlayer.currentPosition.coerceAtLeast(0L)
+            val dur = sharedPlayer.duration
             if (dur > 0L) durationMs = dur
-            delay(200L)
+            delay(350L)
         }
     }
 
@@ -193,13 +251,16 @@ fun VideoPlayerBox(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                    player = exoPlayer
+                    player = sharedPlayer
                 }
             },
             update = { view ->
-                if (view.player != exoPlayer) {
-                    view.player = exoPlayer
+                if (view.player != sharedPlayer) {
+                    view.player = sharedPlayer
                 }
+            },
+            onRelease = { view ->
+                view.player = null
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -213,7 +274,7 @@ fun VideoPlayerBox(
             )
         }
 
-        if (isBuffering && isActive && !isUserPaused) {
+        if (isBuffering && !isUserPaused) {
             CircularProgressIndicator(
                 color = MaterialTheme.colorScheme.primary,
                 strokeWidth = 3.dp,
@@ -248,7 +309,7 @@ fun VideoPlayerBox(
                 onValueChange = { fraction ->
                     val target = (fraction * durationMs).toLong()
                     positionMs = target
-                    exoPlayer.seekTo(target)
+                    sharedPlayer.seekTo(target)
                 },
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,

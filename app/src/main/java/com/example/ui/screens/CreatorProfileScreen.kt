@@ -27,13 +27,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,15 +69,23 @@ import com.example.ui.components.MediaGridCard
 import com.example.ui.components.VerticalFeedPager
 import com.example.ui.theme.GlassScrim
 import com.example.ui.theme.MonoMetricStyle
+import com.example.ui.theme.StatusSuccess
 
 @Composable
 fun CreatorProfileScreen(
     viewModel: CreatorProfileViewModel,
     isMuted: Boolean,
+    hideDownloaded: Boolean,
+    isCreatorBookmarked: Boolean,
     downloadsByGifId: Map<String, DownloadEntity>,
+    downloadedGifIds: Set<String>,
+    bookmarkedMediaIds: Set<String>,
     onBack: () -> Unit,
+    onToggleHideDownloaded: () -> Unit,
+    onToggleBookmarkCreator: (CreatorProfile) -> Unit,
     onToggleMute: () -> Unit,
     onDownloadClick: (MediaItem) -> Unit,
+    onBookmarkMediaClick: (MediaItem) -> Unit,
     onTagClick: (String) -> Unit,
     onShareClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier
@@ -79,6 +93,14 @@ fun CreatorProfileScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var inFeedPlayer by remember { mutableStateOf(false) }
     var focusedIndex by remember { mutableIntStateOf(0) }
+
+    val visibleItems = remember(state.items, hideDownloaded, downloadedGifIds) {
+        if (hideDownloaded) {
+            state.items.filter { it.id !in downloadedGifIds }
+        } else {
+            state.items
+        }
+    }
 
     BackHandler {
         if (inFeedPlayer) {
@@ -88,15 +110,18 @@ fun CreatorProfileScreen(
         }
     }
 
-    if (inFeedPlayer && state.items.isNotEmpty()) {
+    if (inFeedPlayer && visibleItems.isNotEmpty()) {
         Box(modifier = modifier.fillMaxSize()) {
             VerticalFeedPager(
-                items = state.items,
-                initialPage = focusedIndex,
+                items = visibleItems,
+                initialPage = focusedIndex.coerceIn(0, visibleItems.lastIndex),
                 downloadsByGifId = downloadsByGifId,
+                downloadedGifIds = downloadedGifIds,
+                bookmarkedMediaIds = bookmarkedMediaIds,
                 isMuted = isMuted,
                 onToggleMute = onToggleMute,
                 onDownloadClick = onDownloadClick,
+                onBookmarkClick = onBookmarkMediaClick,
                 onAuthorClick = { inFeedPlayer = false },
                 onTagClick = { tag ->
                     inFeedPlayer = false
@@ -146,29 +171,61 @@ fun CreatorProfileScreen(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("creator_back_button")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.cd_back),
-                    tint = MaterialTheme.colorScheme.onSurface
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("creator_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = "@${state.username}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = "@${state.username}",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            // Фільтр «Приховати скачані»
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (hideDownloaded) Color(0x3310B981) else MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(
+                    1.dp,
+                    if (hideDownloaded) StatusSuccess else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .testTag("creator_hide_downloaded_toggle")
+                    .clickable(onClick = onToggleHideDownloaded)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    Icon(
+                        imageVector = if (hideDownloaded) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = stringResource(R.string.filter_hide_downloaded),
+                        tint = if (hideDownloaded) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
         }
 
         when {
@@ -193,10 +250,10 @@ fun CreatorProfileScreen(
             }
             else -> {
                 val gridState = rememberLazyStaggeredGridState()
-                val shouldLoadMore by remember(state.items.size) {
+                val shouldLoadMore by remember(visibleItems.size) {
                     derivedStateOf {
                         val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                        state.items.isNotEmpty() && last >= state.items.size - 6
+                        visibleItems.isNotEmpty() && last >= visibleItems.size - 6
                     }
                 }
                 LaunchedEffect(shouldLoadMore) {
@@ -219,22 +276,29 @@ fun CreatorProfileScreen(
                     ) {
                         state.profile?.let { profile ->
                             item(span = StaggeredGridItemSpan.FullLine) {
-                                CreatorHeaderCard(profile = profile)
+                                CreatorHeaderCard(
+                                    profile = profile,
+                                    isBookmarked = isCreatorBookmarked,
+                                    onToggleBookmark = { onToggleBookmarkCreator(profile) }
+                                )
                             }
                         }
 
                         itemsIndexed(
-                            items = state.items,
+                            items = visibleItems,
                             key = { _, item -> item.id }
                         ) { index, item ->
                             MediaGridCard(
                                 item = item,
                                 downloadState = downloadsByGifId[item.id],
+                                isDownloaded = item.id in downloadedGifIds,
+                                isBookmarked = item.id in bookmarkedMediaIds,
                                 onClick = {
                                     focusedIndex = index
                                     inFeedPlayer = true
                                 },
                                 onDownloadClick = { onDownloadClick(item) },
+                                onBookmarkClick = { onBookmarkMediaClick(item) },
                                 onAuthorClick = {}
                             )
                         }
@@ -262,7 +326,11 @@ fun CreatorProfileScreen(
 }
 
 @Composable
-private fun CreatorHeaderCard(profile: CreatorProfile) {
+private fun CreatorHeaderCard(
+    profile: CreatorProfile,
+    isBookmarked: Boolean,
+    onToggleBookmark: () -> Unit
+) {
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -357,6 +425,46 @@ private fun CreatorHeaderCard(profile: CreatorProfile) {
                     value = profile.mediaCount.toString(),
                     label = stringResource(R.string.creator_videos)
                 )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (isBookmarked) {
+                OutlinedButton(
+                    onClick = onToggleBookmark,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("creator_bookmark_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bookmark,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = stringResource(R.string.creator_bookmark_saved))
+                }
+            } else {
+                Button(
+                    onClick = onToggleBookmark,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("creator_bookmark_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.BookmarkBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = stringResource(R.string.creator_bookmark_add))
+                }
             }
         }
     }

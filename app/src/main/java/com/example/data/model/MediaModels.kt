@@ -56,6 +56,9 @@ data class MediaItem(
             return (width.toFloat() / height.toFloat()).coerceIn(0.56f, 1.45f)
         }
 
+    val gridThumbnailUrl: String?
+        get() = thumbnailUrl ?: posterUrl ?: sdUrl ?: hdUrl
+
     val bestPreviewUrl: String?
         get() = posterUrl ?: thumbnailUrl ?: sdUrl ?: hdUrl
 

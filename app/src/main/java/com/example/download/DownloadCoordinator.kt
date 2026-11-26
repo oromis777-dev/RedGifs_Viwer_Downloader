@@ -3,10 +3,12 @@ package com.example.download
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.example.data.local.BookmarkDao
 import com.example.data.local.DownloadDao
 import com.example.data.local.DownloadEntity
 import com.example.data.local.DownloadQuality
 import com.example.data.local.DownloadStatus
+import com.example.data.local.DownloadedHistoryEntity
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.model.MediaItem
 import com.example.data.network.RedGifsAuthManager
@@ -43,6 +45,7 @@ enum class EnqueueOutcome {
 class DownloadCoordinator(
     private val context: Context,
     private val downloadDao: DownloadDao,
+    private val bookmarkDao: BookmarkDao,
     private val preferencesRepository: UserPreferencesRepository,
     private val okHttpClient: OkHttpClient,
     private val exporter: MediaStoreExporter
@@ -220,6 +223,7 @@ class DownloadCoordinator(
             runCatching { File(entity.partialFilePath).delete() }
             if (deleteFileFromGallery) {
                 exporter.deleteFromGallery(entity.mediaStoreUri)
+                bookmarkDao.removeDownloadedHistory(entity.gifId)
             }
             downloadDao.deleteById(entity.id)
             scheduleNext()
@@ -307,7 +311,7 @@ class DownloadCoordinator(
 
                         val now = System.currentTimeMillis()
                         val elapsed = now - lastReportTime
-                        if (elapsed >= 350L) {
+                        if (elapsed >= 650L) {
                             val speed = (windowBytes * 1000L) / elapsed.coerceAtLeast(1L)
                             downloadDao.updateProgress(
                                 id = taskId,
@@ -354,6 +358,13 @@ class DownloadCoordinator(
             id = entity.id,
             finalBytes = finalSize.coerceAtLeast(1L),
             mediaStoreUri = galleryUri.toString()
+        )
+        bookmarkDao.recordDownloadedHistory(
+            DownloadedHistoryEntity(
+                gifId = entity.gifId,
+                lastQuality = entity.quality.name,
+                downloadedAt = System.currentTimeMillis()
+            )
         )
     }
 
