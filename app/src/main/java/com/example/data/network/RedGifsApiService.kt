@@ -14,7 +14,7 @@ interface RedGifsApiService {
 
     @GET("v2/gifs/search")
     suspend fun searchGifs(
-        @Query("search_text") searchText: String? = null,
+        @Query("tags") tags: String? = null,
         @Query("order") order: String = "trending",
         @Query("count") count: Int = 20,
         @Query("page") page: Int = 1,
@@ -39,6 +39,13 @@ interface RedGifsApiService {
     suspend fun getTagSuggestions(
         @Query("query") query: String
     ): List<String?>
+
+    @GET("v2/search/creators")
+    suspend fun searchCreators(
+        @Query("query") query: String,
+        @Query("count") count: Int = 20,
+        @Query("page") page: Int = 1
+    ): CreatorsSearchResponseDto
 
     @GET("v2/users/{username}")
     suspend fun getUserProfile(

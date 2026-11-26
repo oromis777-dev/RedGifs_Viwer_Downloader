@@ -42,18 +42,29 @@
     <string name="snackbar_bookmark_removed">Прибрано із закладок</string>
 
     <!-- Search -->
-    <string name="search_placeholder">Пошук відео або тегів…</string>
+    <string name="search_placeholder">Пошук або додавання тегу…</string>
+    <string name="search_placeholder_creators">Ім\'я або @username автора…</string>
+    <string name="search_mode_tags">Теги</string>
+    <string name="search_mode_creators">Автори</string>
     <string name="search_trending_tags">Популярні теги</string>
+    <string name="search_related_tags">Супутні теги</string>
+    <string name="search_clear_tags">Скинути</string>
     <string name="search_suggestions">Підказки тегів</string>
+    <string name="search_maybe_you_meant">Можливо, ви шукали:</string>
     <string name="search_empty_title">Знайдіть улюблені відео</string>
-    <string name="search_empty_subtitle">Введіть запит або оберіть популярний тег нижче</string>
-    <string name="search_no_results">Нічого не знайдено за вашим запитом</string>
+    <string name="search_empty_subtitle">Введіть тег або оберіть популярний нижче</string>
+    <string name="search_no_results">Нічого не знайдено за обраними тегами</string>
+    <string name="search_creators_empty_title">Пошук авторів RedGifs</string>
+    <string name="search_creators_empty_subtitle">Введіть ім\'я або нікнейм автора, щоб відкрити профіль чи додати його в закладки</string>
+    <string name="search_creators_no_results">Авторів за цим запитом не знайдено</string>
     <string name="sort_trending">Тренди</string>
-    <string name="sort_best">Найкращі</string>
+    <string name="sort_top_week">Топ тижня</string>
+    <string name="sort_top_all">Топ за все</string>
     <string name="sort_latest">Нові</string>
     <string name="media_type_video">Відео</string>
     <string name="media_type_image">Фото</string>
     <string name="cd_clear_search">Очистити пошук</string>
+    <string name="cd_remove_tag">Прибрати тег</string>
 
     <!-- Quality Sheet -->
     <string name="quality_sheet_title">Оберіть якість завантаження</string>

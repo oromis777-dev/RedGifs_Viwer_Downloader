@@ -299,7 +299,8 @@ fun CreatorProfileScreen(
                                 },
                                 onDownloadClick = { onDownloadClick(item) },
                                 onBookmarkClick = { onBookmarkMediaClick(item) },
-                                onAuthorClick = {}
+                                onAuthorClick = {},
+                                onTagClick = onTagClick
                             )
                         }
 

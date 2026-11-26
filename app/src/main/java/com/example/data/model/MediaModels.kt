@@ -10,8 +10,14 @@ enum class FeedCategory(val apiOrder: String) {
 
 enum class SearchOrder(val apiValue: String) {
     TRENDING("trending"),
-    BEST("best"),
+    TOP_WEEK("top7"),
+    TOP_ALL("top"),
     LATEST("latest")
+}
+
+enum class SearchMode {
+    TAGS,
+    CREATORS
 }
 
 enum class MediaContentType(val apiValue: String) {
@@ -96,6 +102,16 @@ data class TagInfo(
 
 data class PagedMediaResult(
     val items: List<MediaItem>,
+    val page: Int,
+    val totalPages: Int,
+    val totalItems: Int,
+    val relatedTags: List<String> = emptyList()
+) {
+    val hasMore: Boolean get() = page < totalPages && items.isNotEmpty()
+}
+
+data class PagedCreatorsResult(
+    val items: List<CreatorProfile>,
     val page: Int,
     val totalPages: Int,
     val totalItems: Int

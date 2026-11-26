@@ -1,0 +1,39 @@
+11-26 17:10:07.226  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:08.251  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios 5 mdnsScore=0
+11-26 17:10:08.251  1000  4257  5957 D CommonApp-129-10564: notifyScoreChange appScene COMMON score 100
+11-26 17:10:09.275  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:10.304  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:11.325  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios low package
+11-26 17:10:12.346  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios 1
+11-26 17:10:12.347  1000  4257  5957 D CommonApp-129-10564: notifyScoreChange appScene COMMON score 100
+11-26 17:10:13.370  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:14.400  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios 5 mdnsScore=0
+11-26 17:10:14.401  1000  4257  5957 D CommonApp-129-10564: notifyScoreChange appScene COMMON score 100
+11-26 17:10:15.420  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:16.444  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios low package
+11-26 17:10:17.468  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios 1
+11-26 17:10:17.468  1000  4257  5957 D CommonApp-129-10564: notifyScoreChange appScene COMMON score 100
+11-26 17:10:18.491  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:19.520  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:20.539  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:21.571  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:22.586  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:23.610  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:24.634  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:25.658  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios 1
+11-26 17:10:25.658  1000  4257  5957 D CommonApp-129-10564: notifyScoreChange appScene COMMON score 100
+11-26 17:10:26.687  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios 1
+11-26 17:10:26.687  1000  4257  5957 D CommonApp-129-10564: notifyScoreChange appScene COMMON score 100
+11-26 17:10:27.707  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios 1
+11-26 17:10:27.708  1000  4257  5957 D CommonApp-129-10564: notifyScoreChange appScene COMMON score 100
+11-26 17:10:28.808  1000  4257  5957 D CommonApp-129-10564: commonScoreStrategy scenarios 3 mTLD.uplink_packets + mTLD.downlink_packets > 10 avgRtt37
+11-26 17:10:28.808  1000  4257  5957 D CommonApp-129-10564: notifyScoreChange appScene COMMON score 100
+11-26 17:10:29.754  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:30.778  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:31.802  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:32.845  1000  4257  5957 D CommonApp-129-10564: transport layer data is invalid
+11-26 17:10:33.203  1000  4257  5957 D CommonApp-129-10564: destory
+11-26 17:10:33.203  1000  4257  5957 D CommonApp-129-10564: stopDataCollection
+11-26 17:10:33.203  1000  4257  5957 D CommonApp-129-10564: current network isn't cellular,not need disable modem report
+11-26 17:10:33.229  1000  4257  5957 D CommonApp-129-10564: Remaining data save time: 0
+11-26 17:10:33.229  1000  4257  5957 D CommonApp-129-10564: CommonState exit

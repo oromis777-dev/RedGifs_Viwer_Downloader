@@ -34,8 +34,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -71,12 +69,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.DownloadEntity
+import com.example.data.model.CreatorProfile
 import com.example.data.model.FeedViewMode
 import com.example.data.model.FormatUtils
 import com.example.data.model.MediaContentType
 import com.example.data.model.MediaItem
+import com.example.data.model.SearchMode
 import com.example.data.model.SearchOrder
+import com.example.ui.components.ActiveTagsBar
 import com.example.ui.components.MediaGridCard
+import com.example.ui.components.RelatedTagsBar
+import com.example.ui.components.SearchCreatorsContent
+import com.example.ui.components.SearchModeSwitcher
 import com.example.ui.components.VerticalFeedPager
 import com.example.ui.theme.GlassScrim
 import com.example.ui.theme.MonoMetricStyle
@@ -92,11 +96,13 @@ fun SearchScreen(
     downloadedGifIds: Set<String>,
     bookmarkedMediaIds: Set<String>,
     bookmarkedTagNamesLower: Set<String>,
+    bookmarkedCreatorUsernames: Set<String>,
     onToggleHideDownloaded: () -> Unit,
     onToggleMute: () -> Unit,
     onDownloadClick: (MediaItem) -> Unit,
     onBookmarkMediaClick: (MediaItem) -> Unit,
     onToggleBookmarkTag: (String) -> Unit,
+    onToggleBookmarkCreator: (CreatorProfile) -> Unit,
     onAuthorClick: (String) -> Unit,
     onShareClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier
@@ -112,14 +118,21 @@ fun SearchScreen(
         }
     }
 
-    val activeTag = state.query.trim().removePrefix("#").trim()
-    val isCurrentTagBookmarked = activeTag.isNotBlank() && activeTag.lowercase() in bookmarkedTagNamesLower
+    val activeInputValue = if (state.mode == SearchMode.TAGS) state.query else state.creatorQuery
 
-    BackHandler(enabled = state.viewMode == FeedViewMode.VERTICAL_FEED && visibleResults.isNotEmpty()) {
+    BackHandler(
+        enabled = state.mode == SearchMode.TAGS &&
+            state.viewMode == FeedViewMode.VERTICAL_FEED &&
+            visibleResults.isNotEmpty()
+    ) {
         viewModel.setViewMode(FeedViewMode.GRID)
     }
 
-    if (state.viewMode == FeedViewMode.VERTICAL_FEED && visibleResults.isNotEmpty()) {
+    if (
+        state.mode == SearchMode.TAGS &&
+        state.viewMode == FeedViewMode.VERTICAL_FEED &&
+        visibleResults.isNotEmpty()
+    ) {
         Box(modifier = modifier.fillMaxSize()) {
             VerticalFeedPager(
                 items = visibleResults,
@@ -132,10 +145,7 @@ fun SearchScreen(
                 onDownloadClick = onDownloadClick,
                 onBookmarkClick = onBookmarkMediaClick,
                 onAuthorClick = onAuthorClick,
-                onTagClick = { tag ->
-                    viewModel.setViewMode(FeedViewMode.GRID)
-                    viewModel.submitSearch(tag)
-                },
+                onTagClick = { tag -> viewModel.openSingleTag(tag) },
                 onShareClick = onShareClick,
                 onPageChanged = { viewModel.setFocusedIndex(it) },
                 onLoadMore = { viewModel.loadMore() },
@@ -166,7 +176,7 @@ fun SearchScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = state.submittedQuery.ifBlank { stringResource(R.string.nav_search) },
+                            text = state.activeTagHeader.ifBlank { stringResource(R.string.nav_search) },
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White
                         )
@@ -183,20 +193,33 @@ fun SearchScreen(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
-        // Пошуковий рядок + збереження тегу + перемикач режиму
+        // Сегментований перемикач Теги / Автори
+        SearchModeSwitcher(
+            selectedMode = state.mode,
+            onSelectMode = { viewModel.selectMode(it) },
+            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp)
+        )
+
+        // Пошуковий рядок + перемикач режиму сітка/стрічка
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             OutlinedTextField(
-                value = state.query,
+                value = activeInputValue,
                 onValueChange = { viewModel.onQueryChange(it) },
                 placeholder = {
                     Text(
-                        text = stringResource(R.string.search_placeholder),
+                        text = stringResource(
+                            if (state.mode == SearchMode.TAGS) {
+                                R.string.search_placeholder
+                            } else {
+                                R.string.search_placeholder_creators
+                            }
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -209,9 +232,11 @@ fun SearchScreen(
                     )
                 },
                 trailingIcon = {
-                    if (state.query.isNotEmpty()) {
+                    val showClear = activeInputValue.isNotEmpty() ||
+                        (state.mode == SearchMode.TAGS && state.selectedTags.isNotEmpty())
+                    if (showClear) {
                         IconButton(
-                            onClick = { viewModel.clearQuery() },
+                            onClick = { viewModel.clearInputOrAll() },
                             modifier = Modifier.testTag("search_clear_button")
                         ) {
                             Icon(
@@ -234,7 +259,7 @@ fun SearchScreen(
                 keyboardActions = KeyboardActions(
                     onSearch = {
                         keyboardController?.hide()
-                        viewModel.submitSearch()
+                        viewModel.submitCurrentInput()
                     }
                 ),
                 modifier = Modifier
@@ -242,47 +267,7 @@ fun SearchScreen(
                     .testTag("search_input_field")
             )
 
-            // Кнопка збереження поточного тегу в закладки
-            if (activeTag.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isCurrentTagBookmarked) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (isCurrentTagBookmarked) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outline
-                        }
-                    ),
-                    modifier = Modifier
-                        .size(52.dp)
-                        .testTag("search_bookmark_tag_button")
-                        .clickable { onToggleBookmarkTag(activeTag) }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isCurrentTagBookmarked) {
-                                Icons.Rounded.Bookmark
-                            } else {
-                                Icons.Outlined.BookmarkBorder
-                            },
-                            contentDescription = stringResource(R.string.cd_toggle_bookmark),
-                            tint = if (isCurrentTagBookmarked) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                Color.White
-                            }
-                        )
-                    }
-                }
-            }
-
-            if (visibleResults.isNotEmpty()) {
+            if (state.mode == SearchMode.TAGS && visibleResults.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -307,25 +292,42 @@ fun SearchScreen(
             }
         }
 
-        // Автопідказки тегів
+        if (state.mode == SearchMode.CREATORS) {
+            SearchCreatorsContent(
+                creators = state.creatorResults,
+                isLoading = state.isLoadingCreators,
+                isLoadingMore = state.isLoadingMoreCreators,
+                hasSearched = state.hasSearchedCreators,
+                errorMessage = state.creatorsErrorMessage,
+                bookmarkedCreatorUsernames = bookmarkedCreatorUsernames,
+                onRetry = { viewModel.submitCreatorSearch() },
+                onLoadMore = { viewModel.loadMore() },
+                onCreatorClick = onAuthorClick,
+                onToggleBookmarkCreator = onToggleBookmarkCreator,
+                modifier = Modifier.weight(1f)
+            )
+            return
+        }
+
+        // Автопідказки тегів (додають тег до комбінації)
         if (state.suggestions.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 8.dp)
             ) {
-                items(state.suggestions) { suggestion ->
+                items(state.suggestions, key = { it.lowercase() }) { suggestion ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                         modifier = Modifier.clickable {
                             keyboardController?.hide()
-                            viewModel.submitSearch(suggestion)
+                            viewModel.addTag(suggestion)
                         }
                     ) {
                         Text(
-                            text = "#$suggestion",
+                            text = "+ #$suggestion",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
@@ -335,16 +337,26 @@ fun SearchScreen(
             }
         }
 
-        // Фільтри сортування, типу та приховування завантажених
+        // Активні обрані теги (мультитеги)
+        ActiveTagsBar(
+            selectedTags = state.selectedTags,
+            bookmarkedTagNamesLower = bookmarkedTagNamesLower,
+            onRemoveTag = { viewModel.removeTag(it) },
+            onToggleBookmarkTag = onToggleBookmarkTag,
+            onClearAll = { viewModel.clearAllTags() }
+        )
+
+        // Фільтри сортування, типу контенту та приховування завантажених
         LazyRow(
             contentPadding = PaddingValues(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = 8.dp)
+            modifier = Modifier.padding(bottom = 6.dp)
         ) {
             items(SearchOrder.entries) { order ->
                 val label = when (order) {
                     SearchOrder.TRENDING -> stringResource(R.string.sort_trending)
-                    SearchOrder.BEST -> stringResource(R.string.sort_best)
+                    SearchOrder.TOP_WEEK -> stringResource(R.string.sort_top_week)
+                    SearchOrder.TOP_ALL -> stringResource(R.string.sort_top_all)
                     SearchOrder.LATEST -> stringResource(R.string.sort_latest)
                 }
                 FilterChip(
@@ -354,7 +366,8 @@ fun SearchScreen(
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
                         selectedLabelColor = Color.White
-                    )
+                    ),
+                    modifier = Modifier.testTag("search_sort_${order.name.lowercase()}")
                 )
             }
             items(MediaContentType.entries) { type ->
@@ -395,6 +408,14 @@ fun SearchScreen(
                     )
                 )
             }
+        }
+
+        // Супутні теги з відповіді API для уточнення теми
+        if (state.hasSearched && state.selectedTags.isNotEmpty() && !state.isLoading) {
+            RelatedTagsBar(
+                relatedTags = state.relatedTags,
+                onAddTag = { viewModel.addTag(it) }
+            )
         }
 
         when {
@@ -444,7 +465,7 @@ fun SearchScreen(
                                     .testTag("trending_tag_${tag.name}")
                                     .clickable {
                                         keyboardController?.hide()
-                                        viewModel.submitSearch(tag.name)
+                                        viewModel.openSingleTag(tag.name)
                                     }
                             ) {
                                 Row(
@@ -504,18 +525,19 @@ fun SearchScreen(
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(14.dp))
-                        Button(onClick = { viewModel.submitSearch() }) {
+                        Button(onClick = { viewModel.submitCurrentInput() }) {
                             Text(text = stringResource(R.string.action_retry))
                         }
                     }
                 }
             }
             visibleResults.isEmpty() -> {
-                Box(
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(24.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.search_no_results),
@@ -523,6 +545,36 @@ fun SearchScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    if (state.fallbackTagSuggestions.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(R.string.search_maybe_you_meant),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            state.fallbackTagSuggestions.forEach { suggested ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.clickable { viewModel.openSingleTag(suggested) }
+                                ) {
+                                    Text(
+                                        text = "#$suggested",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             else -> {
@@ -568,7 +620,8 @@ fun SearchScreen(
                                 },
                                 onDownloadClick = { onDownloadClick(item) },
                                 onBookmarkClick = { onBookmarkMediaClick(item) },
-                                onAuthorClick = { onAuthorClick(item.authorUsername) }
+                                onAuthorClick = { onAuthorClick(item.authorUsername) },
+                                onTagClick = { tag -> viewModel.openSingleTag(tag) }
                             )
                         }
 

@@ -262,7 +262,8 @@ fun BookmarksScreen(
                                     },
                                     onDownloadClick = { onDownloadClick(item) },
                                     onBookmarkClick = { viewModel.removeVideo(item.id) },
-                                    onAuthorClick = { onAuthorClick(item.authorUsername) }
+                                    onAuthorClick = { onAuthorClick(item.authorUsername) },
+                                    onTagClick = onTagClick
                                 )
                             }
                         }

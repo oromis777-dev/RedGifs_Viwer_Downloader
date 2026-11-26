@@ -75,3 +75,11 @@ data class TagDto(
     @Json(name = "name") val name: String? = null,
     @Json(name = "count") val count: Long? = null
 )
+
+@JsonClass(generateAdapter = true)
+data class CreatorsSearchResponseDto(
+    @Json(name = "page") val page: Int? = null,
+    @Json(name = "pages") val pages: Int? = null,
+    @Json(name = "total") val total: Int? = null,
+    @Json(name = "items") val items: List<UserDto?>? = null
+)

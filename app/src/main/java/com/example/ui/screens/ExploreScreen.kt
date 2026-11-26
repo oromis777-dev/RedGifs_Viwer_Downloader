@@ -190,6 +190,7 @@ fun ExploreScreen(
                                 onDownloadClick = onDownloadClick,
                                 onBookmarkClick = onBookmarkClick,
                                 onAuthorClick = onAuthorClick,
+                                onTagClick = onTagClick,
                                 onLoadMore = { viewModel.loadMore() },
                                 modifier = Modifier.weight(1f)
                             )
@@ -398,6 +399,7 @@ private fun ExploreGridContent(
     onDownloadClick: (MediaItem) -> Unit,
     onBookmarkClick: (MediaItem) -> Unit,
     onAuthorClick: (String) -> Unit,
+    onTagClick: (String) -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -443,7 +445,8 @@ private fun ExploreGridContent(
                     onClick = { onCardClick(index) },
                     onDownloadClick = { onDownloadClick(item) },
                     onBookmarkClick = { onBookmarkClick(item) },
-                    onAuthorClick = { onAuthorClick(item.authorUsername) }
+                    onAuthorClick = { onAuthorClick(item.authorUsername) },
+                    onTagClick = onTagClick
                 )
             }
 

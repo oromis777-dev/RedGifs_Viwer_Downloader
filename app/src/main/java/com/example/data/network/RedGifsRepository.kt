@@ -4,6 +4,7 @@ import com.example.data.model.CreatorProfile
 import com.example.data.model.FeedCategory
 import com.example.data.model.MediaContentType
 import com.example.data.model.MediaItem
+import com.example.data.model.PagedCreatorsResult
 import com.example.data.model.PagedMediaResult
 import com.example.data.model.SearchOrder
 import com.example.data.model.TagInfo
@@ -25,7 +26,7 @@ class RedGifsRepository(
                         api.getTrendingFeed(count = count, page = page)
                     } catch (_: Exception) {
                         api.searchGifs(
-                            searchText = null,
+                            tags = null,
                             order = FeedCategory.TRENDING.apiOrder,
                             count = count,
                             page = page,
@@ -36,7 +37,7 @@ class RedGifsRepository(
                 FeedCategory.TOP_WEEK -> {
                     try {
                         api.searchGifs(
-                            searchText = null,
+                            tags = null,
                             order = FeedCategory.TOP_WEEK.apiOrder,
                             count = count,
                             page = page,
@@ -44,8 +45,8 @@ class RedGifsRepository(
                         )
                     } catch (_: Exception) {
                         api.searchGifs(
-                            searchText = null,
-                            order = "best",
+                            tags = null,
+                            order = SearchOrder.TOP_ALL.apiValue,
                             count = count,
                             page = page,
                             type = MediaContentType.VIDEO.apiValue
@@ -53,7 +54,7 @@ class RedGifsRepository(
                     }
                 }
                 FeedCategory.LATEST -> api.searchGifs(
-                    searchText = null,
+                    tags = null,
                     order = FeedCategory.LATEST.apiOrder,
                     count = count,
                     page = page,
@@ -64,23 +65,64 @@ class RedGifsRepository(
         }
     }
 
-    suspend fun searchMedia(
-        query: String,
+    suspend fun searchMediaByTags(
+        tags: List<String>,
         order: SearchOrder,
         contentType: MediaContentType,
         page: Int = 1,
         count: Int = 20
     ): Result<PagedMediaResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleaned = query.trim().removePrefix("#").trim().ifBlank { null }
+            val normalizedTags = tags
+                .map { it.trim().removePrefix("#").trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+            val tagsParam = normalizedTags.joinToString(",").ifBlank { null }
             val response = api.searchGifs(
-                searchText = cleaned,
+                tags = tagsParam,
                 order = order.apiValue,
                 count = count,
                 page = page,
                 type = contentType.apiValue
             )
             response.toPagedResult(fallbackPage = page)
+        }
+    }
+
+    suspend fun searchCreators(
+        query: String,
+        page: Int = 1,
+        count: Int = 20
+    ): Result<PagedCreatorsResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleaned = query.trim().removePrefix("@").trim()
+            if (cleaned.isBlank()) {
+                return@runCatching PagedCreatorsResult(
+                    items = emptyList(),
+                    page = 1,
+                    totalPages = 1,
+                    totalItems = 0
+                )
+            }
+            val response = api.searchCreators(
+                query = cleaned,
+                count = count,
+                page = page
+            )
+            val mapped = response.items
+                .orEmpty()
+                .filterNotNull()
+                .mapNotNull { dto -> dto.toCreatorProfileOrNull() }
+                .distinctBy { it.username.lowercase() }
+
+            val resolvedPage = response.page?.takeIf { it > 0 } ?: page
+            val resolvedTotalPages = (response.pages ?: 1).coerceAtLeast(1)
+            PagedCreatorsResult(
+                items = mapped,
+                page = resolvedPage,
+                totalPages = resolvedTotalPages,
+                totalItems = response.total ?: mapped.size
+            )
         }
     }
 
@@ -104,7 +146,7 @@ class RedGifsRepository(
                 .filterNotNull()
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
-                .distinct()
+                .distinctBy { it.lowercase() }
                 .take(12)
         }
     }
@@ -141,6 +183,20 @@ class RedGifsRepository(
             )
             response.toPagedResult(fallbackPage = page)
         }
+    }
+
+    private fun UserDto.toCreatorProfileOrNull(): CreatorProfile? {
+        val uname = username?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return CreatorProfile(
+            username = uname,
+            displayName = name?.trim()?.takeIf { it.isNotBlank() } ?: uname,
+            description = description.orEmpty().trim(),
+            followers = followers ?: 0L,
+            views = views ?: 0L,
+            mediaCount = gifs ?: 0,
+            verified = verified ?: false,
+            avatarUrl = profileImageUrl?.takeIf { it.isNotBlank() }
+        )
     }
 
     private fun GifsSearchResponseDto.toPagedResult(fallbackPage: Int): PagedMediaResult {
@@ -186,13 +242,21 @@ class RedGifsRepository(
                 )
             }
 
+        val related = tags
+            .orEmpty()
+            .filterNotNull()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+
         val resolvedPage = page?.takeIf { it > 0 } ?: fallbackPage
         val resolvedTotalPages = (pages ?: 1).coerceAtLeast(1)
         return PagedMediaResult(
             items = mapped,
             page = resolvedPage,
             totalPages = resolvedTotalPages,
-            totalItems = total ?: mapped.size
+            totalItems = total ?: mapped.size,
+            relatedTags = related
         )
     }
 }

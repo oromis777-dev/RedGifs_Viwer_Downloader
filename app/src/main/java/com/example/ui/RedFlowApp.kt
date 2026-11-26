@@ -290,7 +290,7 @@ fun RedFlowApp(
     }
 
     fun openTagInSearch(tag: String) {
-        searchViewModel.submitSearch(tag)
+        searchViewModel.openSingleTag(tag)
         navigateTopLevel(Routes.SEARCH)
     }
 
@@ -435,6 +435,7 @@ fun RedFlowApp(
                                 downloadedGifIds = downloadedGifIds,
                                 bookmarkedMediaIds = bookmarkedMediaIds,
                                 bookmarkedTagNamesLower = bookmarkedTagNamesLower,
+                                bookmarkedCreatorUsernames = bookmarkedCreatorUsernames,
                                 onToggleHideDownloaded = { toggleHideDownloaded() },
                                 onToggleMute = {
                                     coroutineScope.launch {
@@ -444,6 +445,7 @@ fun RedFlowApp(
                                 onDownloadClick = { requestDownload(it) },
                                 onBookmarkMediaClick = { toggleMediaBookmark(it) },
                                 onToggleBookmarkTag = { toggleTagBookmark(it) },
+                                onToggleBookmarkCreator = { toggleCreatorBookmark(it) },
                                 onAuthorClick = { openCreatorProfile(it) },
                                 onShareClick = { shareMediaLink(context, it) }
                             )

@@ -65,6 +65,7 @@ fun MediaGridCard(
     onDownloadClick: () -> Unit,
     onBookmarkClick: () -> Unit,
     onAuthorClick: () -> Unit,
+    onTagClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -320,12 +321,18 @@ fun MediaGridCard(
                         color = Color.White.copy(alpha = 0.72f)
                     )
                     if (item.tags.isNotEmpty()) {
+                        val firstTag = item.tags.first()
                         Text(
-                            text = "#${item.tags.first()}",
+                            text = "#$firstTag",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.secondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (onTagClick != null) {
+                                Modifier.clickable { onTagClick(firstTag) }
+                            } else {
+                                Modifier
+                            }
                         )
                     }
                 }
