@@ -67,6 +67,7 @@ import com.example.data.local.DownloadEntity
 import com.example.data.model.MediaItem
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.VerticalFeedPager
+import com.example.ui.components.rememberSizedImageRequest
 import com.example.ui.theme.GlassScrim
 import com.example.ui.theme.MonoMetricStyle
 
@@ -303,7 +304,7 @@ fun BookmarksScreen(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                                        modifier = Modifier.padding(start = 12.dp, end = 2.dp)
                                     ) {
                                         Text(
                                             text = "#${tag.tagName}",
@@ -312,13 +313,13 @@ fun BookmarksScreen(
                                         )
                                         IconButton(
                                             onClick = { viewModel.removeTag(tag.tagName) },
-                                            modifier = Modifier.size(34.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = stringResource(R.string.downloads_action_delete),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
@@ -400,9 +401,10 @@ private fun BookmarkedCreatorCard(
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
                 modifier = Modifier.size(48.dp)
             ) {
-                if (!creator.avatarUrl.isNullOrBlank()) {
+                val avatarRequest = rememberSizedImageRequest(creator.avatarUrl, 144, 144)
+                if (avatarRequest != null) {
                     AsyncImage(
-                        model = creator.avatarUrl,
+                        model = avatarRequest,
                         contentDescription = creator.displayName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

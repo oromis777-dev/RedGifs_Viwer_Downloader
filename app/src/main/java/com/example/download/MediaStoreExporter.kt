@@ -88,13 +88,19 @@ class MediaStoreExporter(private val context: Context) {
         val targetDir = File(baseDir, "RedGifs").apply { mkdirs() }
         val targetFile = File(targetDir, displayName)
         sourceFile.copyTo(targetFile, overwrite = true)
+
+        var scannedUri: Uri? = null
+        val latch = java.util.concurrent.CountDownLatch(1)
         MediaScannerConnection.scanFile(
             context,
             arrayOf(targetFile.absolutePath),
-            arrayOf(mimeType),
-            null
-        )
-        return Uri.fromFile(targetFile)
+            arrayOf(mimeType)
+        ) { _, uri ->
+            scannedUri = uri
+            latch.countDown()
+        }
+        runCatching { latch.await(2L, java.util.concurrent.TimeUnit.SECONDS) }
+        return scannedUri ?: Uri.fromFile(targetFile)
     }
 
     fun deleteFromGallery(uriString: String?): Boolean {

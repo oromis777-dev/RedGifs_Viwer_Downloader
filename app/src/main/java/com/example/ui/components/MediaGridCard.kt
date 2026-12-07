@@ -160,14 +160,13 @@ fun MediaGridCard(
                     }
 
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Кнопка закладки відео
                         IconButton(
                             onClick = onBookmarkClick,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .testTag("grid_bookmark_${item.id}")
                         ) {
                             Box(
@@ -198,7 +197,7 @@ fun MediaGridCard(
                         IconButton(
                             onClick = onDownloadClick,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .testTag("grid_download_${item.id}")
                         ) {
                             Box(

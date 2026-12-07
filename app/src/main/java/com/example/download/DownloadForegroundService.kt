@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
@@ -23,6 +24,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -38,14 +41,60 @@ class DownloadForegroundService : Service() {
         const val ACTION_PAUSE_ALL = "com.example.action.PAUSE_ALL"
         const val ACTION_CANCEL_ALL = "com.example.action.CANCEL_ALL"
         const val EXTRA_OPEN_DOWNLOADS = "extra_open_downloads"
+        private const val NOTIFY_MIN_INTERVAL_MS = 500L
     }
+
+    private data class ActiveSnapshot(
+        val downloading: List<DownloadEntity>,
+        val queuedCount: Int
+    )
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var monitorJob: Job? = null
     private var isForegroundStarted = false
+    private var lastNotifyElapsedMs = 0L
+    private var lastActiveCount = -1
+    private var lastQueuedCount = -1
 
     private val notificationManager: NotificationManager by lazy {
         getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    }
+
+    private val openPendingIntent: PendingIntent by lazy {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_DOWNLOADS, true)
+        }
+        PendingIntent.getActivity(
+            this,
+            100,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private val pausePendingIntent: PendingIntent by lazy {
+        val pauseIntent = Intent(this, DownloadForegroundService::class.java).apply {
+            action = ACTION_PAUSE_ALL
+        }
+        PendingIntent.getService(
+            this,
+            101,
+            pauseIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private val cancelPendingIntent: PendingIntent by lazy {
+        val cancelIntent = Intent(this, DownloadForegroundService::class.java).apply {
+            action = ACTION_CANCEL_ALL
+        }
+        PendingIntent.getService(
+            this,
+            102,
+            cancelIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     override fun onCreate() {
@@ -55,6 +104,17 @@ class DownloadForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val coordinator = (application as RedFlowApplication).container.downloadCoordinator
+
+        // Гарантовано переводимо сервіс у foreground до будь-якої зупинки,
+        // щоб унеможливити ForegroundServiceDidNotStartInTimeException на Android 8+.
+        if (!isForegroundStarted) {
+            val initialNotification = buildNotification(
+                activeList = emptyList(),
+                queuedCount = 0
+            )
+            startForegroundCompat(initialNotification)
+            isForegroundStarted = true
+        }
 
         when (intent?.action) {
             ACTION_PAUSE_ALL -> {
@@ -69,28 +129,35 @@ class DownloadForegroundService : Service() {
             }
         }
 
-        if (!isForegroundStarted) {
-            val initialNotification = buildNotification(
-                activeList = emptyList(),
-                queuedCount = 0
-            )
-            startForegroundCompat(initialNotification)
-            isForegroundStarted = true
-        }
-
-        if (monitorJob == null) {
+        if (monitorJob == null || monitorJob?.isActive != true) {
             monitorJob = serviceScope.launch {
-                coordinator.allDownloads.collectLatest { allItems ->
-                    val downloading = allItems.filter { it.status == DownloadStatus.DOWNLOADING }
-                    val queued = allItems.filter { it.status == DownloadStatus.QUEUED }
-
-                    if (downloading.isEmpty() && queued.isEmpty()) {
-                        stopSelfSafely()
-                    } else {
-                        val notification = buildNotification(downloading, queued.size)
-                        notificationManager.notify(NOTIFICATION_ID, notification)
+                coordinator.activeDownloads
+                    .map { activeItems ->
+                        ActiveSnapshot(
+                            downloading = activeItems.filter { it.status == DownloadStatus.DOWNLOADING },
+                            queuedCount = activeItems.count { it.status == DownloadStatus.QUEUED }
+                        )
                     }
-                }
+                    .flowOn(Dispatchers.Default)
+                    .collectLatest { snapshot ->
+                        if (snapshot.downloading.isEmpty() && snapshot.queuedCount == 0) {
+                            stopSelfSafely()
+                        } else {
+                            val now = SystemClock.elapsedRealtime()
+                            val countChanged = snapshot.downloading.size != lastActiveCount ||
+                                snapshot.queuedCount != lastQueuedCount
+                            if (countChanged || now - lastNotifyElapsedMs >= NOTIFY_MIN_INTERVAL_MS) {
+                                lastNotifyElapsedMs = now
+                                lastActiveCount = snapshot.downloading.size
+                                lastQueuedCount = snapshot.queuedCount
+                                val notification = buildNotification(
+                                    activeList = snapshot.downloading,
+                                    queuedCount = snapshot.queuedCount
+                                )
+                                notificationManager.notify(NOTIFICATION_ID, notification)
+                            }
+                        }
+                    }
             }
         }
         return START_NOT_STICKY
@@ -112,37 +179,6 @@ class DownloadForegroundService : Service() {
         activeList: List<DownloadEntity>,
         queuedCount: Int
     ): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_OPEN_DOWNLOADS, true)
-        }
-        val openPending = PendingIntent.getActivity(
-            this,
-            100,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val pauseIntent = Intent(this, DownloadForegroundService::class.java).apply {
-            action = ACTION_PAUSE_ALL
-        }
-        val pausePending = PendingIntent.getService(
-            this,
-            101,
-            pauseIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val cancelIntent = Intent(this, DownloadForegroundService::class.java).apply {
-            action = ACTION_CANCEL_ALL
-        }
-        val cancelPending = PendingIntent.getService(
-            this,
-            102,
-            cancelIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
         val totalActiveCount = activeList.size + queuedCount
         val totalSpeed = activeList.sumOf { it.speedBytesPerSec }
         val knownTotals = activeList.filter { it.totalBytes > 0L }
@@ -176,16 +212,16 @@ class DownloadForegroundService : Service() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-            .setContentIntent(openPending)
+            .setContentIntent(openPendingIntent)
             .addAction(
                 android.R.drawable.ic_media_pause,
                 getString(R.string.notif_action_pause_all),
-                pausePending
+                pausePendingIntent
             )
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 getString(R.string.notif_action_cancel_all),
-                cancelPending
+                cancelPendingIntent
             )
 
         if (overallProgress >= 0) {
@@ -212,17 +248,25 @@ class DownloadForegroundService : Service() {
     }
 
     private fun stopSelfSafely() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
+        monitorJob?.cancel()
+        monitorJob = null
+        lastActiveCount = -1
+        lastQueuedCount = -1
+        if (isForegroundStarted) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+            isForegroundStarted = false
         }
-        isForegroundStarted = false
         stopSelf()
     }
 
     override fun onDestroy() {
+        monitorJob?.cancel()
+        monitorJob = null
         serviceScope.cancel()
         super.onDestroy()
     }

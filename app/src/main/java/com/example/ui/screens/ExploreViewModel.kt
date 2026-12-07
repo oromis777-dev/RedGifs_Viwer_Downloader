@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.FeedCategory
 import com.example.data.model.MediaItem
 import com.example.data.network.RedGifsRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,7 +21,13 @@ data class ExploreUiState(
     val errorMessage: String? = null,
     val currentPage: Int = 1,
     val hasMore: Boolean = true,
-    val focusedIndex: Int = 0
+    val focusedIndex: Int = 0,
+    val feedContextId: Long = 0L,
+    val gridFirstVisibleItemIndex: Int = 0,
+    val gridFirstVisibleItemScrollOffset: Int = 0,
+    val openedFromMediaId: String? = null,
+    val focusedMediaId: String? = null,
+    val pendingScrollToMediaId: String? = null
 )
 
 class ExploreViewModel(
@@ -29,6 +36,8 @@ class ExploreViewModel(
 
     private val _uiState = MutableStateFlow(ExploreUiState())
     val uiState: StateFlow<ExploreUiState> = _uiState.asStateFlow()
+
+    private var feedJob: Job? = null
 
     init {
         loadFeed(category = FeedCategory.TRENDING, reset = true)
@@ -49,11 +58,76 @@ class ExploreViewModel(
         loadFeed(category = state.category, reset = false)
     }
 
-    fun setFocusedIndex(index: Int) {
-        _uiState.update { it.copy(focusedIndex = index.coerceAtLeast(0)) }
+    fun openFeedAt(
+        index: Int,
+        mediaId: String?,
+        gridIndex: Int,
+        gridOffset: Int
+    ) {
+        _uiState.update {
+            it.copy(
+                focusedIndex = index.coerceAtLeast(0),
+                openedFromMediaId = mediaId,
+                focusedMediaId = mediaId,
+                gridFirstVisibleItemIndex = gridIndex.coerceAtLeast(0),
+                gridFirstVisibleItemScrollOffset = gridOffset.coerceAtLeast(0),
+                pendingScrollToMediaId = null
+            )
+        }
+    }
+
+    fun onFeedPageChanged(index: Int, mediaId: String?) {
+        _uiState.update {
+            it.copy(
+                focusedIndex = index.coerceAtLeast(0),
+                focusedMediaId = mediaId ?: it.focusedMediaId
+            )
+        }
+    }
+
+    fun prepareReturnToGrid() {
+        _uiState.update { cur ->
+            val swipedToAnotherVideo = cur.focusedMediaId != null &&
+                cur.focusedMediaId != cur.openedFromMediaId
+            cur.copy(
+                pendingScrollToMediaId = if (swipedToAnotherVideo) cur.focusedMediaId else null
+            )
+        }
+    }
+
+    fun saveGridScrollPosition(index: Int, offset: Int) {
+        val safeIndex = index.coerceAtLeast(0)
+        val safeOffset = offset.coerceAtLeast(0)
+        val cur = _uiState.value
+        if (cur.gridFirstVisibleItemIndex == safeIndex && cur.gridFirstVisibleItemScrollOffset == safeOffset) {
+            return
+        }
+        _uiState.update {
+            it.copy(
+                gridFirstVisibleItemIndex = safeIndex,
+                gridFirstVisibleItemScrollOffset = safeOffset
+            )
+        }
+    }
+
+    fun consumePendingScroll(appliedGridIndex: Int? = null, appliedGridOffset: Int = 0) {
+        _uiState.update { cur ->
+            cur.copy(
+                pendingScrollToMediaId = null,
+                gridFirstVisibleItemIndex = appliedGridIndex?.coerceAtLeast(0) ?: cur.gridFirstVisibleItemIndex,
+                gridFirstVisibleItemScrollOffset = if (appliedGridIndex != null) {
+                    appliedGridOffset.coerceAtLeast(0)
+                } else {
+                    cur.gridFirstVisibleItemScrollOffset
+                }
+            )
+        }
     }
 
     private fun loadFeed(category: FeedCategory, reset: Boolean) {
+        if (reset) {
+            feedJob?.cancel()
+        }
         val nextPage = if (reset) 1 else _uiState.value.currentPage + 1
         _uiState.update { state ->
             state.copy(
@@ -61,11 +135,17 @@ class ExploreViewModel(
                 isLoading = reset,
                 isLoadingMore = !reset,
                 errorMessage = if (reset) null else state.errorMessage,
-                focusedIndex = if (reset) 0 else state.focusedIndex
+                focusedIndex = if (reset) 0 else state.focusedIndex,
+                feedContextId = if (reset) state.feedContextId + 1L else state.feedContextId,
+                gridFirstVisibleItemIndex = if (reset) 0 else state.gridFirstVisibleItemIndex,
+                gridFirstVisibleItemScrollOffset = if (reset) 0 else state.gridFirstVisibleItemScrollOffset,
+                openedFromMediaId = if (reset) null else state.openedFromMediaId,
+                focusedMediaId = if (reset) null else state.focusedMediaId,
+                pendingScrollToMediaId = if (reset) null else state.pendingScrollToMediaId
             )
         }
 
-        viewModelScope.launch {
+        feedJob = viewModelScope.launch {
             val result = repository.fetchFeed(category = category, page = nextPage)
             result.onSuccess { paged ->
                 _uiState.update { state ->

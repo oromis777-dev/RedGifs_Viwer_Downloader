@@ -3,6 +3,7 @@ package com.example.data.local
 import com.example.data.model.CreatorProfile
 import com.example.data.model.MediaItem
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 class BookmarksRepository(
@@ -12,9 +13,9 @@ class BookmarksRepository(
         bookmarkDao.observeBookmarkedCreators()
 
     val bookmarkedCreatorUsernames: Flow<Set<String>> =
-        bookmarkDao.observeBookmarkedCreators().map { list ->
-            list.mapTo(HashSet()) { it.username.lowercase() }
-        }
+        bookmarkDao.observeBookmarkedCreators()
+            .map { list -> list.mapTo(HashSet()) { it.username.lowercase() } }
+            .distinctUntilChanged()
 
     val bookmarkedMedia: Flow<List<MediaItem>> =
         bookmarkDao.observeBookmarkedMedia().map { list ->
@@ -22,21 +23,22 @@ class BookmarksRepository(
         }
 
     val bookmarkedMediaIds: Flow<Set<String>> =
-        bookmarkDao.observeBookmarkedMediaIds().map { it.toHashSet() }
+        bookmarkDao.observeBookmarkedMediaIds()
+            .map { it.toHashSet() }
+            .distinctUntilChanged()
 
     val bookmarkedTags: Flow<List<BookmarkedTagEntity>> =
         bookmarkDao.observeBookmarkedTags()
 
     val bookmarkedTagNamesLower: Flow<Set<String>> =
-        bookmarkDao.observeBookmarkedTagNames().map { list ->
-            list.mapTo(HashSet()) { it.lowercase() }
-        }
+        bookmarkDao.observeBookmarkedTagNames()
+            .map { list -> list.mapTo(HashSet()) { it.lowercase() } }
+            .distinctUntilChanged()
 
     val downloadedHistoryGifIds: Flow<Set<String>> =
-        bookmarkDao.observeDownloadedHistoryGifIds().map { it.toHashSet() }
-
-    fun observeIsCreatorBookmarked(username: String): Flow<Boolean> =
-        bookmarkDao.observeIsCreatorBookmarked(username)
+        bookmarkDao.observeDownloadedHistoryGifIds()
+            .map { it.toHashSet() }
+            .distinctUntilChanged()
 
     suspend fun toggleCreator(profile: CreatorProfile): Boolean {
         val existing = bookmarkDao.getCreator(profile.username)
@@ -50,24 +52,6 @@ class BookmarksRepository(
                     displayName = profile.displayName,
                     avatarUrl = profile.avatarUrl,
                     verified = profile.verified
-                )
-            )
-            true
-        }
-    }
-
-    suspend fun toggleCreatorFromMedia(item: MediaItem): Boolean {
-        val existing = bookmarkDao.getCreator(item.authorUsername)
-        return if (existing != null) {
-            bookmarkDao.deleteCreator(item.authorUsername)
-            false
-        } else {
-            bookmarkDao.upsertCreator(
-                BookmarkedCreatorEntity(
-                    username = item.authorUsername,
-                    displayName = item.authorDisplayName,
-                    avatarUrl = item.authorAvatarUrl,
-                    verified = item.authorVerified
                 )
             )
             true

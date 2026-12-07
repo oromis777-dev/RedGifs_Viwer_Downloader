@@ -18,6 +18,12 @@ interface DownloadDao {
     @Query("SELECT COUNT(*) FROM downloads WHERE status IN ('QUEUED', 'DOWNLOADING')")
     fun observeRunningOrQueuedCount(): Flow<Int>
 
+    @Query("SELECT DISTINCT gifId FROM downloads WHERE status = 'COMPLETED'")
+    fun observeCompletedGifIds(): Flow<List<String>>
+
+    @Query("SELECT id FROM downloads")
+    suspend fun getAllIds(): List<String>
+
     @Query("SELECT * FROM downloads WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): DownloadEntity?
 
@@ -48,6 +54,21 @@ interface DownloadDao {
         downloadedBytes: Long,
         totalBytes: Long,
         speedBytesPerSec: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query(
+        """
+        UPDATE downloads
+        SET downloadedBytes = :downloadedBytes,
+            speedBytesPerSec = 0,
+            updatedAt = :updatedAt
+        WHERE id = :id
+        """
+    )
+    suspend fun updateDownloadedBytesOnly(
+        id: String,
+        downloadedBytes: Long,
         updatedAt: Long = System.currentTimeMillis()
     )
 

@@ -156,7 +156,7 @@ fun ActiveTagsBar(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                        modifier = Modifier.padding(start = 12.dp, end = 2.dp)
                     ) {
                         Text(
                             text = "#$tag",
@@ -167,7 +167,7 @@ fun ActiveTagsBar(
                         IconButton(
                             onClick = { onToggleBookmarkTag(tag) },
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(48.dp)
                                 .testTag("bookmark_active_tag_$tag")
                         ) {
                             Icon(
@@ -178,20 +178,20 @@ fun ActiveTagsBar(
                                 },
                                 contentDescription = stringResource(R.string.cd_toggle_bookmark),
                                 tint = Color.White,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                         IconButton(
                             onClick = { onRemoveTag(tag) },
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(48.dp)
                                 .testTag("remove_active_tag_$tag")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.cd_remove_tag),
                                 tint = Color.White,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -444,9 +444,10 @@ private fun CreatorSearchCard(
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
                 modifier = Modifier.size(52.dp)
             ) {
-                if (!creator.avatarUrl.isNullOrBlank()) {
+                val avatarRequest = rememberSizedImageRequest(creator.avatarUrl, 156, 156)
+                if (avatarRequest != null) {
                     AsyncImage(
-                        model = creator.avatarUrl,
+                        model = avatarRequest,
                         contentDescription = creator.displayName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

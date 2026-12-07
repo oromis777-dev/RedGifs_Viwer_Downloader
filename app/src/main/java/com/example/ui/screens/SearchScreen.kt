@@ -53,10 +53,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -85,6 +88,8 @@ import com.example.ui.components.VerticalFeedPager
 import com.example.ui.theme.GlassScrim
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.StatusSuccess
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -119,24 +124,106 @@ fun SearchScreen(
     }
 
     val activeInputValue = if (state.mode == SearchMode.TAGS) state.query else state.creatorQuery
-
-    BackHandler(
-        enabled = state.mode == SearchMode.TAGS &&
-            state.viewMode == FeedViewMode.VERTICAL_FEED &&
-            visibleResults.isNotEmpty()
-    ) {
-        viewModel.setViewMode(FeedViewMode.GRID)
-    }
-
-    if (
-        state.mode == SearchMode.TAGS &&
+    val isInTagPlayer = state.mode == SearchMode.TAGS &&
         state.viewMode == FeedViewMode.VERTICAL_FEED &&
         visibleResults.isNotEmpty()
+
+    val gridState = key(state.resultsContextId) {
+        rememberLazyStaggeredGridState(
+            initialFirstVisibleItemIndex = state.gridFirstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = state.gridFirstVisibleItemScrollOffset
+        )
+    }
+
+    LaunchedEffect(state.mode, state.viewMode, state.isLoading, visibleResults.isEmpty()) {
+        if (state.mode == SearchMode.TAGS &&
+            state.viewMode == FeedViewMode.VERTICAL_FEED &&
+            !state.isLoading &&
+            visibleResults.isEmpty()
+        ) {
+            viewModel.closePlayer()
+        }
+    }
+
+    LaunchedEffect(
+        state.mode,
+        state.hasSearched,
+        visibleResults.size,
+        hideDownloaded,
+        state.hasMore,
+        state.isLoading,
+        state.isLoadingMore
     ) {
+        if (state.mode == SearchMode.TAGS &&
+            state.hasSearched &&
+            hideDownloaded &&
+            visibleResults.size < 6 &&
+            state.hasMore &&
+            !state.isLoading &&
+            !state.isLoadingMore
+        ) {
+            viewModel.loadMore()
+        }
+    }
+
+    LaunchedEffect(gridState, state.resultsContextId, state.mode, state.viewMode) {
+        if (state.mode != SearchMode.TAGS || state.viewMode != FeedViewMode.GRID) return@LaunchedEffect
+        snapshotFlow { gridState.isScrollInProgress }
+            .distinctUntilChanged()
+            .filter { !it }
+            .collect {
+                if (gridState.layoutInfo.totalItemsCount > 0 &&
+                    viewModel.uiState.value.pendingScrollToMediaId == null
+                ) {
+                    viewModel.saveGridScrollPosition(
+                        gridState.firstVisibleItemIndex,
+                        gridState.firstVisibleItemScrollOffset
+                    )
+                }
+            }
+    }
+
+    val capturedContextId = state.resultsContextId
+    DisposableEffect(gridState, capturedContextId) {
+        onDispose {
+            val cur = viewModel.uiState.value
+            if (cur.resultsContextId == capturedContextId &&
+                cur.mode == SearchMode.TAGS &&
+                cur.viewMode == FeedViewMode.GRID &&
+                gridState.layoutInfo.totalItemsCount > 0 &&
+                cur.pendingScrollToMediaId == null
+            ) {
+                viewModel.saveGridScrollPosition(
+                    gridState.firstVisibleItemIndex,
+                    gridState.firstVisibleItemScrollOffset
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(state.mode, state.viewMode, state.pendingScrollToMediaId, visibleResults.size) {
+        val targetMediaId = state.pendingScrollToMediaId ?: return@LaunchedEffect
+        if (state.mode != SearchMode.TAGS || state.viewMode != FeedViewMode.GRID) return@LaunchedEffect
+        if (visibleResults.isEmpty()) {
+            viewModel.consumePendingScroll()
+            return@LaunchedEffect
+        }
+        val targetIndex = visibleResults.indexOfFirst { it.id == targetMediaId }
+            .takeIf { it >= 0 }
+            ?: state.focusedIndex.coerceIn(0, visibleResults.lastIndex)
+        gridState.scrollToItem(targetIndex, 0)
+        viewModel.consumePendingScroll(appliedGridIndex = targetIndex, appliedGridOffset = 0)
+    }
+
+    BackHandler(enabled = isInTagPlayer) {
+        viewModel.closePlayer()
+    }
+
+    if (isInTagPlayer) {
         Box(modifier = modifier.fillMaxSize()) {
             VerticalFeedPager(
                 items = visibleResults,
-                initialPage = state.focusedIndex,
+                initialPage = state.focusedIndex.coerceIn(0, visibleResults.lastIndex),
                 downloadsByGifId = downloadsByGifId,
                 downloadedGifIds = downloadedGifIds,
                 bookmarkedMediaIds = bookmarkedMediaIds,
@@ -147,7 +234,9 @@ fun SearchScreen(
                 onAuthorClick = onAuthorClick,
                 onTagClick = { tag -> viewModel.openSingleTag(tag) },
                 onShareClick = onShareClick,
-                onPageChanged = { viewModel.setFocusedIndex(it) },
+                onPageChanged = { page ->
+                    viewModel.onFeedPageChanged(page, visibleResults.getOrNull(page)?.id)
+                },
                 onLoadMore = { viewModel.loadMore() },
                 modifier = Modifier.fillMaxSize()
             )
@@ -162,7 +251,7 @@ fun SearchScreen(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = GlassScrim,
-                    modifier = Modifier.clickable { viewModel.setViewMode(FeedViewMode.GRID) }
+                    modifier = Modifier.clickable { viewModel.closePlayer() }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -275,7 +364,19 @@ fun SearchScreen(
                     modifier = Modifier
                         .size(52.dp)
                         .testTag("search_view_mode_toggle")
-                        .clickable { viewModel.toggleViewMode() }
+                        .clickable {
+                            if (state.viewMode == FeedViewMode.GRID) {
+                                val safeIndex = gridState.firstVisibleItemIndex.coerceIn(0, visibleResults.lastIndex)
+                                viewModel.openPlayerAt(
+                                    index = safeIndex,
+                                    mediaId = visibleResults.getOrNull(safeIndex)?.id,
+                                    gridIndex = gridState.firstVisibleItemIndex,
+                                    gridOffset = gridState.firstVisibleItemScrollOffset
+                                )
+                            } else {
+                                viewModel.closePlayer()
+                            }
+                        }
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -578,8 +679,7 @@ fun SearchScreen(
                 }
             }
             else -> {
-                val gridState = rememberLazyStaggeredGridState()
-                val shouldLoadMore by remember(visibleResults.size) {
+                val shouldLoadMore by remember(gridState, visibleResults.size) {
                     derivedStateOf {
                         val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                         visibleResults.isNotEmpty() && last >= visibleResults.size - 6
@@ -615,12 +715,22 @@ fun SearchScreen(
                                 isDownloaded = item.id in downloadedGifIds,
                                 isBookmarked = item.id in bookmarkedMediaIds,
                                 onClick = {
-                                    viewModel.setFocusedIndex(index)
-                                    viewModel.setViewMode(FeedViewMode.VERTICAL_FEED)
+                                    viewModel.openPlayerAt(
+                                        index = index,
+                                        mediaId = item.id,
+                                        gridIndex = gridState.firstVisibleItemIndex,
+                                        gridOffset = gridState.firstVisibleItemScrollOffset
+                                    )
                                 },
                                 onDownloadClick = { onDownloadClick(item) },
                                 onBookmarkClick = { onBookmarkMediaClick(item) },
-                                onAuthorClick = { onAuthorClick(item.authorUsername) },
+                                onAuthorClick = {
+                                    viewModel.saveGridScrollPosition(
+                                        gridState.firstVisibleItemIndex,
+                                        gridState.firstVisibleItemScrollOffset
+                                    )
+                                    onAuthorClick(item.authorUsername)
+                                },
                                 onTagClick = { tag -> viewModel.openSingleTag(tag) }
                             )
                         }

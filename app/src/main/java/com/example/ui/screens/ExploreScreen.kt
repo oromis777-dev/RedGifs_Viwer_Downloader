@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -46,10 +47,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +74,8 @@ import com.example.ui.components.MediaGridCard
 import com.example.ui.components.VerticalFeedPager
 import com.example.ui.theme.GlassScrim
 import com.example.ui.theme.StatusSuccess
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 @Composable
 fun ExploreScreen(
@@ -100,14 +106,69 @@ fun ExploreScreen(
         }
     }
 
+    val gridState = key(state.feedContextId) {
+        rememberLazyStaggeredGridState(
+            initialFirstVisibleItemIndex = state.gridFirstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = state.gridFirstVisibleItemScrollOffset
+        )
+    }
+
     // Якщо фільтр сховав більшість поточних елементів, автоматично підтягуємо наступну сторінку
-    LaunchedEffect(visibleItems.size, hideDownloaded, state.hasMore) {
+    LaunchedEffect(visibleItems.size, hideDownloaded, state.hasMore, state.isLoading, state.isLoadingMore) {
         if (hideDownloaded && visibleItems.size < 6 && state.hasMore && !state.isLoading && !state.isLoadingMore) {
             viewModel.loadMore()
         }
     }
 
+    LaunchedEffect(gridState, state.feedContextId, viewMode) {
+        if (viewMode != FeedViewMode.GRID) return@LaunchedEffect
+        snapshotFlow { gridState.isScrollInProgress }
+            .distinctUntilChanged()
+            .filter { !it }
+            .collect {
+                if (gridState.layoutInfo.totalItemsCount > 0 &&
+                    viewModel.uiState.value.pendingScrollToMediaId == null
+                ) {
+                    viewModel.saveGridScrollPosition(
+                        gridState.firstVisibleItemIndex,
+                        gridState.firstVisibleItemScrollOffset
+                    )
+                }
+            }
+    }
+
+    val capturedContextId = state.feedContextId
+    DisposableEffect(gridState, capturedContextId) {
+        onDispose {
+            val cur = viewModel.uiState.value
+            if (cur.feedContextId == capturedContextId &&
+                gridState.layoutInfo.totalItemsCount > 0 &&
+                cur.pendingScrollToMediaId == null
+            ) {
+                viewModel.saveGridScrollPosition(
+                    gridState.firstVisibleItemIndex,
+                    gridState.firstVisibleItemScrollOffset
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(viewMode, state.pendingScrollToMediaId, visibleItems.size) {
+        val targetMediaId = state.pendingScrollToMediaId ?: return@LaunchedEffect
+        if (viewMode != FeedViewMode.GRID) return@LaunchedEffect
+        if (visibleItems.isEmpty()) {
+            viewModel.consumePendingScroll()
+            return@LaunchedEffect
+        }
+        val targetIndex = visibleItems.indexOfFirst { it.id == targetMediaId }
+            .takeIf { it >= 0 }
+            ?: state.focusedIndex.coerceIn(0, visibleItems.lastIndex)
+        gridState.scrollToItem(targetIndex, 0)
+        viewModel.consumePendingScroll(appliedGridIndex = targetIndex, appliedGridOffset = 0)
+    }
+
     BackHandler(enabled = viewMode == FeedViewMode.VERTICAL_FEED) {
+        viewModel.prepareReturnToGrid()
         onToggleViewMode(FeedViewMode.GRID)
     }
 
@@ -136,7 +197,7 @@ fun ExploreScreen(
                         Box(modifier = Modifier.fillMaxSize()) {
                             VerticalFeedPager(
                                 items = visibleItems,
-                                initialPage = state.focusedIndex,
+                                initialPage = state.focusedIndex.coerceIn(0, visibleItems.lastIndex),
                                 downloadsByGifId = downloadsByGifId,
                                 downloadedGifIds = downloadedGifIds,
                                 bookmarkedMediaIds = bookmarkedMediaIds,
@@ -147,7 +208,9 @@ fun ExploreScreen(
                                 onAuthorClick = onAuthorClick,
                                 onTagClick = onTagClick,
                                 onShareClick = onShareClick,
-                                onPageChanged = { viewModel.setFocusedIndex(it) },
+                                onPageChanged = { page ->
+                                    viewModel.onFeedPageChanged(page, visibleItems.getOrNull(page)?.id)
+                                },
                                 onLoadMore = { viewModel.loadMore() },
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -158,7 +221,10 @@ fun ExploreScreen(
                                 hideDownloaded = hideDownloaded,
                                 overlayOnVideo = true,
                                 onSelectCategory = { viewModel.selectCategory(it) },
-                                onToggleViewMode = { onToggleViewMode(FeedViewMode.GRID) },
+                                onToggleViewMode = {
+                                    viewModel.prepareReturnToGrid()
+                                    onToggleViewMode(FeedViewMode.GRID)
+                                },
                                 onToggleHideDownloaded = onToggleHideDownloaded,
                                 onRefresh = { viewModel.refresh() },
                                 modifier = Modifier.align(Alignment.TopCenter)
@@ -172,24 +238,47 @@ fun ExploreScreen(
                                 hideDownloaded = hideDownloaded,
                                 overlayOnVideo = false,
                                 onSelectCategory = { viewModel.selectCategory(it) },
-                                onToggleViewMode = { onToggleViewMode(FeedViewMode.VERTICAL_FEED) },
+                                onToggleViewMode = {
+                                    if (visibleItems.isNotEmpty()) {
+                                        val safeIdx = gridState.firstVisibleItemIndex.coerceIn(0, visibleItems.lastIndex)
+                                        viewModel.openFeedAt(
+                                            index = safeIdx,
+                                            mediaId = visibleItems.getOrNull(safeIdx)?.id,
+                                            gridIndex = gridState.firstVisibleItemIndex,
+                                            gridOffset = gridState.firstVisibleItemScrollOffset
+                                        )
+                                    }
+                                    onToggleViewMode(FeedViewMode.VERTICAL_FEED)
+                                },
                                 onToggleHideDownloaded = onToggleHideDownloaded,
                                 onRefresh = { viewModel.refresh() }
                             )
 
                             ExploreGridContent(
+                                gridState = gridState,
                                 items = visibleItems,
                                 isLoadingMore = state.isLoadingMore,
                                 downloadsByGifId = downloadsByGifId,
                                 downloadedGifIds = downloadedGifIds,
                                 bookmarkedMediaIds = bookmarkedMediaIds,
                                 onCardClick = { index ->
-                                    viewModel.setFocusedIndex(index)
+                                    viewModel.openFeedAt(
+                                        index = index,
+                                        mediaId = visibleItems.getOrNull(index)?.id,
+                                        gridIndex = gridState.firstVisibleItemIndex,
+                                        gridOffset = gridState.firstVisibleItemScrollOffset
+                                    )
                                     onToggleViewMode(FeedViewMode.VERTICAL_FEED)
                                 },
                                 onDownloadClick = onDownloadClick,
                                 onBookmarkClick = onBookmarkClick,
-                                onAuthorClick = onAuthorClick,
+                                onAuthorClick = { username ->
+                                    viewModel.saveGridScrollPosition(
+                                        gridState.firstVisibleItemIndex,
+                                        gridState.firstVisibleItemScrollOffset
+                                    )
+                                    onAuthorClick(username)
+                                },
                                 onTagClick = onTagClick,
                                 onLoadMore = { viewModel.loadMore() },
                                 modifier = Modifier.weight(1f)
@@ -390,6 +479,7 @@ private fun ExploreTopHeader(
 
 @Composable
 private fun ExploreGridContent(
+    gridState: LazyStaggeredGridState,
     items: List<MediaItem>,
     isLoadingMore: Boolean,
     downloadsByGifId: Map<String, DownloadEntity>,
@@ -403,9 +493,7 @@ private fun ExploreGridContent(
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val gridState = rememberLazyStaggeredGridState()
-
-    val shouldLoadMore by remember(items.size) {
+    val shouldLoadMore by remember(gridState, items.size) {
         derivedStateOf {
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             items.isNotEmpty() && lastVisible >= items.size - 6

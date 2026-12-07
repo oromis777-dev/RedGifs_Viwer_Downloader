@@ -43,13 +43,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -67,9 +67,12 @@ import com.example.data.model.FormatUtils
 import com.example.data.model.MediaItem
 import com.example.ui.components.MediaGridCard
 import com.example.ui.components.VerticalFeedPager
+import com.example.ui.components.rememberSizedImageRequest
 import com.example.ui.theme.GlassScrim
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.StatusSuccess
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 @Composable
 fun CreatorProfileScreen(
@@ -91,8 +94,6 @@ fun CreatorProfileScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var inFeedPlayer by remember { mutableStateOf(false) }
-    var focusedIndex by remember { mutableIntStateOf(0) }
 
     val visibleItems = remember(state.items, hideDownloaded, downloadedGifIds) {
         if (hideDownloaded) {
@@ -102,19 +103,88 @@ fun CreatorProfileScreen(
         }
     }
 
+    val gridState = key(state.username) {
+        rememberLazyStaggeredGridState(
+            initialFirstVisibleItemIndex = state.gridFirstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = state.gridFirstVisibleItemScrollOffset
+        )
+    }
+
+    LaunchedEffect(state.inFeedPlayer, state.isLoading, visibleItems.isEmpty()) {
+        if (state.inFeedPlayer && !state.isLoading && visibleItems.isEmpty()) {
+            viewModel.closePlayer()
+        }
+    }
+
+    LaunchedEffect(visibleItems.size, hideDownloaded, state.hasMore, state.isLoading, state.isLoadingMore) {
+        if (hideDownloaded && visibleItems.size < 6 && state.hasMore && !state.isLoading && !state.isLoadingMore) {
+            viewModel.loadMore()
+        }
+    }
+
+    LaunchedEffect(gridState, state.username, state.inFeedPlayer) {
+        if (state.inFeedPlayer) return@LaunchedEffect
+        snapshotFlow { gridState.isScrollInProgress }
+            .distinctUntilChanged()
+            .filter { !it }
+            .collect {
+                if (gridState.layoutInfo.totalItemsCount > 0 &&
+                    viewModel.uiState.value.pendingScrollToMediaId == null
+                ) {
+                    viewModel.saveGridScrollPosition(
+                        gridState.firstVisibleItemIndex,
+                        gridState.firstVisibleItemScrollOffset
+                    )
+                }
+            }
+    }
+
+    val capturedUsername = state.username
+    DisposableEffect(gridState, capturedUsername) {
+        onDispose {
+            val cur = viewModel.uiState.value
+            if (cur.username == capturedUsername &&
+                !cur.inFeedPlayer &&
+                gridState.layoutInfo.totalItemsCount > 0 &&
+                cur.pendingScrollToMediaId == null
+            ) {
+                viewModel.saveGridScrollPosition(
+                    gridState.firstVisibleItemIndex,
+                    gridState.firstVisibleItemScrollOffset
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(state.inFeedPlayer, state.pendingScrollToMediaId, visibleItems.size, state.profile != null) {
+        val targetMediaId = state.pendingScrollToMediaId ?: return@LaunchedEffect
+        if (state.inFeedPlayer) return@LaunchedEffect
+        if (visibleItems.isEmpty()) {
+            viewModel.consumePendingScroll()
+            return@LaunchedEffect
+        }
+        val itemIdx = visibleItems.indexOfFirst { it.id == targetMediaId }
+            .takeIf { it >= 0 }
+            ?: state.focusedIndex.coerceIn(0, visibleItems.lastIndex)
+        val headerOffset = if (state.profile != null) 1 else 0
+        val targetGridIndex = (itemIdx + headerOffset).coerceAtLeast(0)
+        gridState.scrollToItem(targetGridIndex, 0)
+        viewModel.consumePendingScroll(appliedGridIndex = targetGridIndex, appliedGridOffset = 0)
+    }
+
     BackHandler {
-        if (inFeedPlayer) {
-            inFeedPlayer = false
+        if (state.inFeedPlayer) {
+            viewModel.closePlayer()
         } else {
             onBack()
         }
     }
 
-    if (inFeedPlayer && visibleItems.isNotEmpty()) {
+    if (state.inFeedPlayer && visibleItems.isNotEmpty()) {
         Box(modifier = modifier.fillMaxSize()) {
             VerticalFeedPager(
                 items = visibleItems,
-                initialPage = focusedIndex.coerceIn(0, visibleItems.lastIndex),
+                initialPage = state.focusedIndex.coerceIn(0, visibleItems.lastIndex),
                 downloadsByGifId = downloadsByGifId,
                 downloadedGifIds = downloadedGifIds,
                 bookmarkedMediaIds = bookmarkedMediaIds,
@@ -122,13 +192,15 @@ fun CreatorProfileScreen(
                 onToggleMute = onToggleMute,
                 onDownloadClick = onDownloadClick,
                 onBookmarkClick = onBookmarkMediaClick,
-                onAuthorClick = { inFeedPlayer = false },
+                onAuthorClick = { viewModel.closePlayer() },
                 onTagClick = { tag ->
-                    inFeedPlayer = false
+                    viewModel.closePlayer()
                     onTagClick(tag)
                 },
                 onShareClick = onShareClick,
-                onPageChanged = { focusedIndex = it },
+                onPageChanged = { page ->
+                    viewModel.onFeedPageChanged(page, visibleItems.getOrNull(page)?.id)
+                },
                 onLoadMore = { viewModel.loadMore() },
                 modifier = Modifier.fillMaxSize()
             )
@@ -139,7 +211,7 @@ fun CreatorProfileScreen(
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
                     .padding(12.dp)
-                    .clickable { inFeedPlayer = false }
+                    .clickable { viewModel.closePlayer() }
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -249,8 +321,7 @@ fun CreatorProfileScreen(
                 }
             }
             else -> {
-                val gridState = rememberLazyStaggeredGridState()
-                val shouldLoadMore by remember(visibleItems.size) {
+                val shouldLoadMore by remember(gridState, visibleItems.size) {
                     derivedStateOf {
                         val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                         visibleItems.isNotEmpty() && last >= visibleItems.size - 6
@@ -294,8 +365,12 @@ fun CreatorProfileScreen(
                                 isDownloaded = item.id in downloadedGifIds,
                                 isBookmarked = item.id in bookmarkedMediaIds,
                                 onClick = {
-                                    focusedIndex = index
-                                    inFeedPlayer = true
+                                    viewModel.openPlayerAt(
+                                        index = index,
+                                        mediaId = item.id,
+                                        gridIndex = gridState.firstVisibleItemIndex,
+                                        gridOffset = gridState.firstVisibleItemScrollOffset
+                                    )
                                 },
                                 onDownloadClick = { onDownloadClick(item) },
                                 onBookmarkClick = { onBookmarkMediaClick(item) },
@@ -348,9 +423,10 @@ private fun CreatorHeaderCard(
                     border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
                     modifier = Modifier.size(64.dp)
                 ) {
-                    if (!profile.avatarUrl.isNullOrBlank()) {
+                    val avatarRequest = rememberSizedImageRequest(profile.avatarUrl, 192, 192)
+                    if (avatarRequest != null) {
                         AsyncImage(
-                            model = profile.avatarUrl,
+                            model = avatarRequest,
                             contentDescription = profile.displayName,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()

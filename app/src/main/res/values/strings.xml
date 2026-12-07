@@ -113,6 +113,7 @@
 
     <!-- Errors & Notifications -->
     <string name="error_generic">Не вдалося завантажити дані. Перевірте підключення до інтернету.</string>
+    <string name="video_playback_error">Не вдалося відтворити відео</string>
     <string name="action_retry">Спробувати знову</string>
     <string name="snackbar_download_queued">Додано до черги завантажень (%1$s)</string>
     <string name="snackbar_download_exists">Це відео вже завантажується або збережено</string>

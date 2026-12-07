@@ -2,19 +2,22 @@ package com.example.data.network
 
 import com.squareup.moshi.Moshi
 import okhttp3.Authenticator
+import okhttp3.ConnectionPool
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * Потокобезпечний менеджер тимчасового Bearer-токена RedGifs API v2.
  * Автоматично запитує GET /v2/auth/temporary та прозоро оновлює токен на HTTP 401.
  */
 class RedGifsAuthManager(
-    private val moshi: Moshi
+    moshi: Moshi,
+    connectionPool: ConnectionPool = ConnectionPool()
 ) {
     companion object {
         const val BASE_URL = "https://api.redgifs.com/"
@@ -22,7 +25,14 @@ class RedGifsAuthManager(
         private const val AUTH_ENDPOINT = "https://api.redgifs.com/v2/auth/temporary"
     }
 
-    private val authHttpClient: OkHttpClient = OkHttpClient.Builder().build()
+    private val authResponseAdapter = moshi.adapter(AuthResponseDto::class.java)
+
+    private val authHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(connectionPool)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+
     private val lock = Any()
 
     @Volatile
@@ -56,8 +66,7 @@ class RedGifsAuthManager(
             authHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null
                 val body = response.body?.string() ?: return null
-                val adapter = moshi.adapter(AuthResponseDto::class.java)
-                adapter.fromJson(body)?.token?.takeIf { it.isNotBlank() }
+                authResponseAdapter.fromJson(body)?.token?.takeIf { it.isNotBlank() }
             }
         } catch (_: IOException) {
             null

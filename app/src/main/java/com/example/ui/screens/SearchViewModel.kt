@@ -38,6 +38,12 @@ data class SearchUiState(
     val currentPage: Int = 1,
     val hasMore: Boolean = false,
     val focusedIndex: Int = 0,
+    val resultsContextId: Long = 0L,
+    val gridFirstVisibleItemIndex: Int = 0,
+    val gridFirstVisibleItemScrollOffset: Int = 0,
+    val openedFromMediaId: String? = null,
+    val focusedMediaId: String? = null,
+    val pendingScrollToMediaId: String? = null,
     // Стан режиму «Автори»
     val creatorQuery: String = "",
     val submittedCreatorQuery: String = "",
@@ -180,14 +186,20 @@ class SearchViewModel(
                 viewMode = FeedViewMode.GRID,
                 focusedIndex = 0,
                 currentPage = 1,
-                hasMore = false
+                hasMore = false,
+                resultsContextId = it.resultsContextId + 1L,
+                gridFirstVisibleItemIndex = 0,
+                gridFirstVisibleItemScrollOffset = 0,
+                openedFromMediaId = null,
+                focusedMediaId = null,
+                pendingScrollToMediaId = null
             )
         }
     }
 
     /**
      * Відкриває конкретний тег із будь-якого іншого екрана (Стрічка, Картка, Закладки, Профіль).
-     * Гарантовано скидає режим на TAGS і GRID, замінюючи активну добірку на цей тег.
+     * Гарантовано скидає режим на TAGS і GRID, замінюючи активну добірку на цей тег і позицію скролу на 0.
      */
     fun openSingleTag(rawTag: String) {
         val cleaned = normalizeSingleTag(rawTag) ?: return
@@ -202,20 +214,37 @@ class SearchViewModel(
                 suggestions = emptyList(),
                 hasSearched = true,
                 viewMode = FeedViewMode.GRID,
-                focusedIndex = 0
+                focusedIndex = 0,
+                resultsContextId = it.resultsContextId + 1L,
+                gridFirstVisibleItemIndex = 0,
+                gridFirstVisibleItemScrollOffset = 0,
+                openedFromMediaId = null,
+                focusedMediaId = null,
+                pendingScrollToMediaId = null
             )
         }
         executeTagSearch(reset = true)
     }
 
     /**
-     * Додає тег до поточної комбінації (до 5 тегів одночасно) і оновлює видачу.
+     * Додає тег до поточної комбінації (до 5 тегів одночасно) і оновлює видачу з позиції 0.
      */
     fun addTag(rawTag: String) {
         val cleaned = normalizeSingleTag(rawTag) ?: return
         suggestionJob?.cancel()
-        val current = _uiState.value.selectedTags
+        val currentState = _uiState.value
+        val current = currentState.selectedTags
         val exists = current.any { it.equals(cleaned, ignoreCase = true) }
+        if (exists && currentState.hasSearched && currentState.results.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    mode = SearchMode.TAGS,
+                    query = "",
+                    suggestions = emptyList()
+                )
+            }
+            return
+        }
         val updated = when {
             exists -> current
             current.size >= MAX_COMBINED_TAGS -> current.drop(1) + cleaned
@@ -230,7 +259,13 @@ class SearchViewModel(
                 fallbackTagSuggestions = emptyList(),
                 hasSearched = true,
                 viewMode = FeedViewMode.GRID,
-                focusedIndex = 0
+                focusedIndex = 0,
+                resultsContextId = it.resultsContextId + 1L,
+                gridFirstVisibleItemIndex = 0,
+                gridFirstVisibleItemScrollOffset = 0,
+                openedFromMediaId = null,
+                focusedMediaId = null,
+                pendingScrollToMediaId = null
             )
         }
         executeTagSearch(reset = true)
@@ -247,7 +282,13 @@ class SearchViewModel(
                 selectedTags = updated,
                 fallbackTagSuggestions = emptyList(),
                 viewMode = FeedViewMode.GRID,
-                focusedIndex = 0
+                focusedIndex = 0,
+                resultsContextId = it.resultsContextId + 1L,
+                gridFirstVisibleItemIndex = 0,
+                gridFirstVisibleItemScrollOffset = 0,
+                openedFromMediaId = null,
+                focusedMediaId = null,
+                pendingScrollToMediaId = null
             )
         }
         executeTagSearch(reset = true)
@@ -277,11 +318,28 @@ class SearchViewModel(
                     fallbackTagSuggestions = emptyList(),
                     hasSearched = true,
                     viewMode = FeedViewMode.GRID,
-                    focusedIndex = 0
+                    focusedIndex = 0,
+                    resultsContextId = it.resultsContextId + 1L,
+                    gridFirstVisibleItemIndex = 0,
+                    gridFirstVisibleItemScrollOffset = 0,
+                    openedFromMediaId = null,
+                    focusedMediaId = null,
+                    pendingScrollToMediaId = null
                 )
             }
             executeTagSearch(reset = true)
         } else if (state.selectedTags.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    resultsContextId = it.resultsContextId + 1L,
+                    gridFirstVisibleItemIndex = 0,
+                    gridFirstVisibleItemScrollOffset = 0,
+                    focusedIndex = 0,
+                    openedFromMediaId = null,
+                    focusedMediaId = null,
+                    pendingScrollToMediaId = null
+                )
+            }
             executeTagSearch(reset = true)
         }
     }
@@ -303,34 +361,119 @@ class SearchViewModel(
 
     fun selectOrder(order: SearchOrder) {
         if (_uiState.value.order == order) return
-        _uiState.update { it.copy(order = order) }
-        if (_uiState.value.hasSearched && _uiState.value.selectedTags.isNotEmpty()) {
+        val willSearch = _uiState.value.hasSearched && _uiState.value.selectedTags.isNotEmpty()
+        _uiState.update {
+            it.copy(
+                order = order,
+                resultsContextId = if (willSearch) it.resultsContextId + 1L else it.resultsContextId,
+                gridFirstVisibleItemIndex = if (willSearch) 0 else it.gridFirstVisibleItemIndex,
+                gridFirstVisibleItemScrollOffset = if (willSearch) 0 else it.gridFirstVisibleItemScrollOffset,
+                focusedIndex = if (willSearch) 0 else it.focusedIndex,
+                openedFromMediaId = if (willSearch) null else it.openedFromMediaId,
+                focusedMediaId = if (willSearch) null else it.focusedMediaId,
+                pendingScrollToMediaId = if (willSearch) null else it.pendingScrollToMediaId
+            )
+        }
+        if (willSearch) {
             executeTagSearch(reset = true)
         }
     }
 
     fun selectContentType(type: MediaContentType) {
         if (_uiState.value.contentType == type) return
-        _uiState.update { it.copy(contentType = type) }
-        if (_uiState.value.hasSearched && _uiState.value.selectedTags.isNotEmpty()) {
+        val willSearch = _uiState.value.hasSearched && _uiState.value.selectedTags.isNotEmpty()
+        _uiState.update {
+            it.copy(
+                contentType = type,
+                resultsContextId = if (willSearch) it.resultsContextId + 1L else it.resultsContextId,
+                gridFirstVisibleItemIndex = if (willSearch) 0 else it.gridFirstVisibleItemIndex,
+                gridFirstVisibleItemScrollOffset = if (willSearch) 0 else it.gridFirstVisibleItemScrollOffset,
+                focusedIndex = if (willSearch) 0 else it.focusedIndex,
+                openedFromMediaId = if (willSearch) null else it.openedFromMediaId,
+                focusedMediaId = if (willSearch) null else it.focusedMediaId,
+                pendingScrollToMediaId = if (willSearch) null else it.pendingScrollToMediaId
+            )
+        }
+        if (willSearch) {
             executeTagSearch(reset = true)
         }
     }
 
-    fun toggleViewMode() {
+    fun openPlayerAt(
+        index: Int,
+        mediaId: String?,
+        gridIndex: Int,
+        gridOffset: Int
+    ) {
         _uiState.update {
             it.copy(
-                viewMode = if (it.viewMode == FeedViewMode.GRID) {
-                    FeedViewMode.VERTICAL_FEED
+                viewMode = FeedViewMode.VERTICAL_FEED,
+                focusedIndex = index.coerceAtLeast(0),
+                openedFromMediaId = mediaId,
+                focusedMediaId = mediaId,
+                gridFirstVisibleItemIndex = gridIndex.coerceAtLeast(0),
+                gridFirstVisibleItemScrollOffset = gridOffset.coerceAtLeast(0),
+                pendingScrollToMediaId = null
+            )
+        }
+    }
+
+    fun onFeedPageChanged(index: Int, mediaId: String?) {
+        _uiState.update {
+            it.copy(
+                focusedIndex = index.coerceAtLeast(0),
+                focusedMediaId = mediaId ?: it.focusedMediaId
+            )
+        }
+    }
+
+    fun closePlayer() {
+        _uiState.update { cur ->
+            if (cur.viewMode != FeedViewMode.VERTICAL_FEED) return@update cur
+            val swipedToAnotherVideo = cur.focusedMediaId != null &&
+                cur.focusedMediaId != cur.openedFromMediaId
+            cur.copy(
+                viewMode = FeedViewMode.GRID,
+                pendingScrollToMediaId = if (swipedToAnotherVideo) cur.focusedMediaId else null
+            )
+        }
+    }
+
+    fun saveGridScrollPosition(index: Int, offset: Int) {
+        val safeIndex = index.coerceAtLeast(0)
+        val safeOffset = offset.coerceAtLeast(0)
+        val cur = _uiState.value
+        if (cur.gridFirstVisibleItemIndex == safeIndex && cur.gridFirstVisibleItemScrollOffset == safeOffset) {
+            return
+        }
+        _uiState.update {
+            it.copy(
+                gridFirstVisibleItemIndex = safeIndex,
+                gridFirstVisibleItemScrollOffset = safeOffset
+            )
+        }
+    }
+
+    fun consumePendingScroll(appliedGridIndex: Int? = null, appliedGridOffset: Int = 0) {
+        _uiState.update { cur ->
+            cur.copy(
+                pendingScrollToMediaId = null,
+                gridFirstVisibleItemIndex = appliedGridIndex?.coerceAtLeast(0) ?: cur.gridFirstVisibleItemIndex,
+                gridFirstVisibleItemScrollOffset = if (appliedGridIndex != null) {
+                    appliedGridOffset.coerceAtLeast(0)
                 } else {
-                    FeedViewMode.GRID
+                    cur.gridFirstVisibleItemScrollOffset
                 }
             )
         }
     }
 
     fun setViewMode(mode: FeedViewMode) {
-        _uiState.update { it.copy(viewMode = mode) }
+        if (mode == FeedViewMode.GRID) {
+            closePlayer()
+        } else {
+            _uiState.update { it.copy(viewMode = mode) }
+        }
     }
 
     fun setFocusedIndex(index: Int) {

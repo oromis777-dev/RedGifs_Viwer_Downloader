@@ -14,6 +14,34 @@ import kotlinx.coroutines.withContext
 class RedGifsRepository(
     private val api: RedGifsApiService
 ) {
+    private data class CacheEntry<T>(
+        val value: T,
+        val expiresAtMs: Long
+    )
+
+    private val cacheLock = Any()
+    private var trendingTagsCache: CacheEntry<List<TagInfo>>? = null
+    private val tagSuggestionsCache = object : LinkedHashMap<String, CacheEntry<List<String>>>(48, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry<List<String>>>?): Boolean {
+            return size > MAX_SUGGESTION_CACHE_ENTRIES
+        }
+    }
+    private val creatorProfileCache = object : LinkedHashMap<String, CacheEntry<CreatorProfile>>(36, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry<CreatorProfile>>?): Boolean {
+            return size > MAX_PROFILE_CACHE_ENTRIES
+        }
+    }
+
+    private fun nowMs(): Long = System.nanoTime() / 1_000_000L
+
+    companion object {
+        private const val TRENDING_TAGS_TTL_MS = 5L * 60L * 1000L
+        private const val SUGGESTIONS_TTL_MS = 2L * 60L * 1000L
+        private const val CREATOR_PROFILE_TTL_MS = 2L * 60L * 1000L
+        private const val MAX_SUGGESTION_CACHE_ENTRIES = 40
+        private const val MAX_PROFILE_CACHE_ENTRIES = 30
+    }
+
     suspend fun fetchFeed(
         category: FeedCategory,
         page: Int = 1,
@@ -127,35 +155,70 @@ class RedGifsRepository(
     }
 
     suspend fun fetchTrendingTags(): Result<List<TagInfo>> = withContext(Dispatchers.IO) {
+        val now = nowMs()
+        synchronized(cacheLock) {
+            trendingTagsCache?.takeIf { it.expiresAtMs > now }?.let { cached ->
+                return@withContext Result.success(cached.value)
+            }
+        }
         runCatching {
-            api.getTrendingTags().tags
+            val mapped = api.getTrendingTags().tags
                 .orEmpty()
                 .filterNotNull()
                 .mapNotNull { dto ->
                     val name = dto.name?.trim().orEmpty()
                     if (name.isBlank()) null else TagInfo(name = name, count = dto.count ?: 0L)
                 }
+            if (mapped.isNotEmpty()) {
+                synchronized(cacheLock) {
+                    trendingTagsCache = CacheEntry(mapped, nowMs() + TRENDING_TAGS_TTL_MS)
+                }
+            }
+            mapped
         }
     }
 
     suspend fun fetchTagSuggestions(query: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        val cleaned = query.trim().removePrefix("#").trim()
+        if (cleaned.length < 2) return@withContext Result.success(emptyList())
+
+        val cacheKey = cleaned.lowercase()
+        val now = nowMs()
+        synchronized(cacheLock) {
+            val cached = tagSuggestionsCache[cacheKey]
+            if (cached != null && cached.expiresAtMs > now) {
+                return@withContext Result.success(cached.value)
+            }
+        }
+
         runCatching {
-            val cleaned = query.trim().removePrefix("#").trim()
-            if (cleaned.length < 2) return@runCatching emptyList()
-            api.getTagSuggestions(cleaned)
+            val mapped = api.getTagSuggestions(cleaned)
                 .filterNotNull()
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
                 .distinctBy { it.lowercase() }
                 .take(12)
+            synchronized(cacheLock) {
+                tagSuggestionsCache[cacheKey] = CacheEntry(mapped, nowMs() + SUGGESTIONS_TTL_MS)
+            }
+            mapped
         }
     }
 
     suspend fun fetchCreatorProfile(username: String): Result<CreatorProfile> = withContext(Dispatchers.IO) {
+        val cacheKey = username.trim().lowercase()
+        val now = nowMs()
+        synchronized(cacheLock) {
+            val cached = creatorProfileCache[cacheKey]
+            if (cached != null && cached.expiresAtMs > now) {
+                return@withContext Result.success(cached.value)
+            }
+        }
+
         runCatching {
             val dto = api.getUserProfile(username)
             val resolvedUsername = dto.username?.takeIf { it.isNotBlank() } ?: username
-            CreatorProfile(
+            val profile = CreatorProfile(
                 username = resolvedUsername,
                 displayName = dto.name?.takeIf { it.isNotBlank() } ?: resolvedUsername,
                 description = dto.description.orEmpty().trim(),
@@ -165,6 +228,10 @@ class RedGifsRepository(
                 verified = dto.verified ?: false,
                 avatarUrl = dto.profileImageUrl
             )
+            synchronized(cacheLock) {
+                creatorProfileCache[cacheKey] = CacheEntry(profile, nowMs() + CREATOR_PROFILE_TTL_MS)
+            }
+            profile
         }
     }
 

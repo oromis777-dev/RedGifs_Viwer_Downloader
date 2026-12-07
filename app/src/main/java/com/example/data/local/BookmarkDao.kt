@@ -13,9 +13,6 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarked_creators ORDER BY savedAt DESC")
     fun observeBookmarkedCreators(): Flow<List<BookmarkedCreatorEntity>>
 
-    @Query("SELECT EXISTS(SELECT 1 FROM bookmarked_creators WHERE LOWER(username) = LOWER(:username))")
-    fun observeIsCreatorBookmarked(username: String): Flow<Boolean>
-
     @Query("SELECT * FROM bookmarked_creators WHERE LOWER(username) = LOWER(:username) LIMIT 1")
     suspend fun getCreator(username: String): BookmarkedCreatorEntity?
 

@@ -64,9 +64,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.AppContainer
 import com.example.R
-import com.example.data.local.DownloadEntity
 import com.example.data.local.DownloadQuality
-import com.example.data.local.DownloadStatus
 import com.example.data.local.UserPreferences
 import com.example.data.model.CreatorProfile
 import com.example.data.model.DefaultDownloadQuality
@@ -163,12 +161,12 @@ fun RedFlowApp(
     val preferences by container.preferencesRepository.preferencesFlow.collectAsStateWithLifecycle(
         initialValue = UserPreferences()
     )
-    val allDownloads by container.downloadCoordinator.allDownloads.collectAsStateWithLifecycle(
-        initialValue = emptyList()
-    )
-    val activeDownloadsCount by container.downloadCoordinator.activeCountFlow.collectAsStateWithLifecycle(
-        initialValue = 0
-    )
+    val downloadsByGifId by container.downloadCoordinator.activeDownloadsByGifId
+        .collectAsStateWithLifecycle(initialValue = emptyMap())
+    val completedDownloadGifIds by container.downloadCoordinator.completedGifIds
+        .collectAsStateWithLifecycle(initialValue = emptySet())
+    val activeDownloadsCount by container.downloadCoordinator.activeCountFlow
+        .collectAsStateWithLifecycle(initialValue = 0)
     val downloadedHistoryGifIds by container.bookmarksRepository.downloadedHistoryGifIds
         .collectAsStateWithLifecycle(initialValue = emptySet())
     val bookmarkedMediaIds by container.bookmarksRepository.bookmarkedMediaIds
@@ -178,21 +176,12 @@ fun RedFlowApp(
     val bookmarkedTagNamesLower by container.bookmarksRepository.bookmarkedTagNamesLower
         .collectAsStateWithLifecycle(initialValue = emptySet())
 
-    val downloadsByGifId: Map<String, DownloadEntity> = remember(allDownloads) {
-        allDownloads
-            .sortedByDescending { it.updatedAt }
-            .associateBy { it.gifId }
-    }
-
-    // Постійний набір завантажених відео (історія + активні завершені)
-    val downloadedGifIds: Set<String> = remember(downloadedHistoryGifIds, allDownloads) {
-        buildSet {
-            addAll(downloadedHistoryGifIds)
-            allDownloads.forEach { entity ->
-                if (entity.status == DownloadStatus.COMPLETED) {
-                    add(entity.gifId)
-                }
-            }
+    // Постійний набір завантажених відео (історія + завершені у поточній таблиці)
+    val downloadedGifIds: Set<String> = remember(downloadedHistoryGifIds, completedDownloadGifIds) {
+        if (completedDownloadGifIds.isEmpty()) {
+            downloadedHistoryGifIds
+        } else {
+            downloadedHistoryGifIds + completedDownloadGifIds
         }
     }
 

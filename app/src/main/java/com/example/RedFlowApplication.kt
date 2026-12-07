@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -10,6 +11,7 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.room.Room
+import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -39,9 +41,9 @@ class AppContainer(application: Application) {
         .addLast(KotlinJsonAdapterFactory())
         .build()
 
-    val authManager: RedGifsAuthManager = RedGifsAuthManager(moshi)
-
     private val sharedConnectionPool = ConnectionPool(8, 5, TimeUnit.MINUTES)
+
+    val authManager: RedGifsAuthManager = RedGifsAuthManager(moshi, sharedConnectionPool)
 
     val apiOkHttpClient: OkHttpClient = OkHttpClient.Builder()
         .cache(Cache(File(application.cacheDir, "redflow_http_cache"), 25L * 1024L * 1024L))
@@ -100,7 +102,6 @@ class AppContainer(application: Application) {
         "redflow_downloads.db"
     )
         .addMigrations(AppDatabase.MIGRATION_1_2)
-        .fallbackToDestructiveMigration(dropAllTables = true)
         .build()
 
     val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(application)
@@ -146,5 +147,15 @@ class RedFlowApplication : Application(), ImageLoaderFactory {
             .respectCacheHeaders(false)
             .crossfade(false)
             .build()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+        }
     }
 }

@@ -71,8 +71,9 @@ fun QualityPickerSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val previewRequest = rememberSizedImageRequest(mediaItem.bestPreviewUrl, 168, 168)
                 AsyncImage(
-                    model = mediaItem.bestPreviewUrl,
+                    model = previewRequest ?: mediaItem.bestPreviewUrl,
                     contentDescription = mediaItem.displayTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

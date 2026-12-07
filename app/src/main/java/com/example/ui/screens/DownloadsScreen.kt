@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,6 +70,7 @@ import com.example.data.local.DownloadQuality
 import com.example.data.local.DownloadStatus
 import com.example.data.model.DefaultDownloadQuality
 import com.example.data.model.FormatUtils
+import com.example.ui.components.rememberSizedImageRequest
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusPaused
@@ -302,17 +306,16 @@ private fun QueueSettingsCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.padding(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = stringResource(R.string.downloads_limit_label),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     (1..5).forEach { limit ->
                         val selected = limit == maxConcurrent
                         Surface(
@@ -323,7 +326,8 @@ private fun QueueSettingsCard(
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             },
                             modifier = Modifier
-                                .size(34.dp)
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .testTag("queue_limit_$limit")
                                 .clickable { onLimitChange(limit) }
                         ) {
@@ -347,8 +351,10 @@ private fun QueueSettingsCard(
                 Text(
                     text = stringResource(R.string.downloads_default_quality_label),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DefaultDownloadQuality.entries.forEach { q ->
                         val selected = q == defaultQuality
@@ -368,15 +374,20 @@ private fun QueueSettingsCard(
                                 BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                             } else null,
                             modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .testTag("default_quality_${q.name.lowercase()}")
                                 .clickable { onQualityChange(q) }
                         ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -478,8 +489,9 @@ private fun DownloadTaskCard(
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
+                    val posterRequest = rememberSizedImageRequest(entity.posterUrl, 192, 192)
                     AsyncImage(
-                        model = entity.posterUrl,
+                        model = posterRequest ?: entity.posterUrl,
                         contentDescription = entity.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -734,6 +746,7 @@ private fun sizeSummary(entity: DownloadEntity): String {
 private fun openSavedMedia(context: Context, entity: DownloadEntity) {
     val uriStr = entity.mediaStoreUri ?: return
     val uri = Uri.parse(uriStr)
+    if (uri.scheme == "file" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) return
     val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(uri, entity.mimeType)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -744,9 +757,11 @@ private fun openSavedMedia(context: Context, entity: DownloadEntity) {
 private fun shareSavedMedia(context: Context, entity: DownloadEntity) {
     val uriStr = entity.mediaStoreUri ?: return
     val uri = Uri.parse(uriStr)
+    if (uri.scheme == "file" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) return
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = entity.mimeType
         putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(entity.title, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     runCatching {

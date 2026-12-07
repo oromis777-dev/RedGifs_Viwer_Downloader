@@ -2,6 +2,7 @@ package com.example.download
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import com.example.data.local.BookmarkDao
 import com.example.data.local.DownloadDao
@@ -16,12 +17,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -38,9 +48,9 @@ enum class EnqueueOutcome {
 /**
  * Центральний координатор менеджера завантажень:
  * - динамічний ліміт одночасних завантажень (1..5)
- * - реальна пауза та HTTP Range відновлення
- * - підрахунок миттєвої швидкості в байтах/с
- * - автоматична синхронізація з DownloadForegroundService та MediaStore
+ * - реальна пауза та HTTP Range відновлення з негайним скасуванням мережевого виклику
+ * - ізольовані реактивні потоки активних і завершених завантажень
+ * - автоматичне очищення сирітських .part-файлів та синхронізація з MediaStore
  */
 class DownloadCoordinator(
     private val context: Context,
@@ -58,7 +68,19 @@ class DownloadCoordinator(
     private var maxConcurrent: Int = 2
 
     val allDownloads: Flow<List<DownloadEntity>> = downloadDao.observeAllDownloads()
+    val activeDownloads: Flow<List<DownloadEntity>> = downloadDao.observeActiveDownloads()
     val activeCountFlow: Flow<Int> = downloadDao.observeRunningOrQueuedCount()
+
+    val activeDownloadsByGifId: Flow<Map<String, DownloadEntity>> = activeDownloads
+        .map { list ->
+            list.sortedByDescending { it.updatedAt }.associateBy { it.gifId }
+        }
+        .flowOn(Dispatchers.Default)
+
+    val completedGifIds: Flow<Set<String>> = downloadDao.observeCompletedGifIds()
+        .map { it.toHashSet() }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     private val partialDir: File by lazy {
         File(context.cacheDir, "redflow_partial_downloads").apply { mkdirs() }
@@ -67,8 +89,7 @@ class DownloadCoordinator(
     init {
         scope.launch {
             recoverInterruptedDownloads()
-        }
-        scope.launch {
+            cleanupOrphanPartFiles()
             preferencesRepository.preferencesFlow.collectLatest { prefs ->
                 maxConcurrent = prefs.maxConcurrentDownloads.coerceIn(1, 5)
                 scheduleNext()
@@ -80,6 +101,19 @@ class DownloadCoordinator(
         val stale = downloadDao.getInProgressDownloads()
         stale.forEach { entity ->
             downloadDao.updateStatus(entity.id, DownloadStatus.PAUSED)
+        }
+    }
+
+    private suspend fun cleanupOrphanPartFiles() {
+        val validIds = runCatching { downloadDao.getAllIds().toHashSet() }.getOrNull() ?: return
+        val files = partialDir.listFiles() ?: return
+        for (file in files) {
+            if (file.isFile && file.name.endsWith(".part")) {
+                val id = file.name.removeSuffix(".part")
+                if (id !in validIds) {
+                    runCatching { file.delete() }
+                }
+            }
         }
     }
 
@@ -103,8 +137,12 @@ class DownloadCoordinator(
             return EnqueueOutcome.ALREADY_EXISTS
         }
 
-        val isImage = item.isImage || url.endsWith(".jpg", ignoreCase = true) ||
-            url.endsWith(".jpeg", ignoreCase = true) || url.endsWith(".png", ignoreCase = true)
+        val urlPath = Uri.parse(url).path.orEmpty()
+        val isImage = item.isImage ||
+            urlPath.endsWith(".jpg", ignoreCase = true) ||
+            urlPath.endsWith(".jpeg", ignoreCase = true) ||
+            urlPath.endsWith(".png", ignoreCase = true) ||
+            urlPath.endsWith(".webp", ignoreCase = true)
         val ext = if (isImage) "jpg" else "mp4"
         val mime = if (isImage) "image/jpeg" else "video/mp4"
         val safeAuthor = item.authorUsername.replace(Regex("[^a-zA-Z0-9_-]"), "").take(24)
@@ -138,10 +176,14 @@ class DownloadCoordinator(
 
     fun pause(id: String) {
         scope.launch {
-            activeJobs.remove(id)?.cancel()
+            activeJobs.remove(id)?.cancelAndJoin()
             val entity = downloadDao.getById(id) ?: return@launch
             if (entity.status == DownloadStatus.DOWNLOADING || entity.status == DownloadStatus.QUEUED) {
                 downloadDao.updateStatus(id, DownloadStatus.PAUSED)
+                val partFile = File(entity.partialFilePath)
+                if (partFile.exists()) {
+                    downloadDao.updateDownloadedBytesOnly(id, partFile.length())
+                }
             }
             scheduleNext()
         }
@@ -169,7 +211,7 @@ class DownloadCoordinator(
 
     fun cancel(id: String) {
         scope.launch {
-            activeJobs.remove(id)?.cancel()
+            activeJobs.remove(id)?.cancelAndJoin()
             val entity = downloadDao.getById(id)
             if (entity != null) {
                 runCatching { File(entity.partialFilePath).delete() }
@@ -182,11 +224,18 @@ class DownloadCoordinator(
     fun pauseAll() {
         scope.launch {
             val snapshotIds = activeJobs.keys.toList()
-            snapshotIds.forEach { activeJobs.remove(it)?.cancel() }
+            val runningJobs = snapshotIds.mapNotNull { activeJobs.remove(it) }
+            runningJobs.forEach { it.cancel() }
+            runningJobs.forEach { it.join() }
+
             val inProgress = downloadDao.getInProgressDownloads()
             val queued = downloadDao.getQueuedDownloads()
-            (inProgress + queued).forEach {
-                downloadDao.updateStatus(it.id, DownloadStatus.PAUSED)
+            (inProgress + queued).forEach { entity ->
+                downloadDao.updateStatus(entity.id, DownloadStatus.PAUSED)
+                val partFile = File(entity.partialFilePath)
+                if (partFile.exists()) {
+                    downloadDao.updateDownloadedBytesOnly(entity.id, partFile.length())
+                }
             }
         }
     }
@@ -207,7 +256,10 @@ class DownloadCoordinator(
     fun cancelAllActive() {
         scope.launch {
             val snapshotIds = activeJobs.keys.toList()
-            snapshotIds.forEach { activeJobs.remove(it)?.cancel() }
+            val runningJobs = snapshotIds.mapNotNull { activeJobs.remove(it) }
+            runningJobs.forEach { it.cancel() }
+            runningJobs.forEach { it.join() }
+
             val inProgress = downloadDao.getInProgressDownloads()
             val queued = downloadDao.getQueuedDownloads()
             (inProgress + queued).forEach { entity ->
@@ -219,7 +271,7 @@ class DownloadCoordinator(
 
     fun deleteEntry(entity: DownloadEntity, deleteFileFromGallery: Boolean) {
         scope.launch {
-            activeJobs.remove(entity.id)?.cancel()
+            activeJobs.remove(entity.id)?.cancelAndJoin()
             runCatching { File(entity.partialFilePath).delete() }
             if (deleteFileFromGallery) {
                 exporter.deleteFromGallery(entity.mediaStoreUri)
@@ -238,7 +290,6 @@ class DownloadCoordinator(
 
     private suspend fun scheduleNext() {
         schedulerMutex.withLock {
-            // Очищуємо завершені Job
             val finishedKeys = activeJobs.filterValues { !it.isActive }.keys
             finishedKeys.forEach { activeJobs.remove(it) }
 
@@ -258,9 +309,12 @@ class DownloadCoordinator(
     }
 
     private suspend fun executeDownload(taskId: String) {
+        var partFileRef: File? = null
+        var activeCall: okhttp3.Call? = null
         try {
             val entity = downloadDao.getById(taskId) ?: return
             val partFile = File(entity.partialFilePath)
+            partFileRef = partFile
             partFile.parentFile?.mkdirs()
 
             val existingBytes = if (partFile.exists()) partFile.length() else 0L
@@ -273,64 +327,90 @@ class DownloadCoordinator(
                 requestBuilder.header("Range", "bytes=$existingBytes-")
             }
 
-            okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-                if (response.code == 416 && existingBytes > 0L) {
-                    // Файл вже повністю завантажено у .part
-                    finalizeToGallery(entity, partFile, existingBytes)
-                    return
+            val call = okHttpClient.newCall(requestBuilder.build())
+            activeCall = call
+            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+                if (cause != null) {
+                    call.cancel()
                 }
+            }
 
-                if (!response.isSuccessful) {
-                    throw IOException("HTTP ${response.code}: ${response.message}")
-                }
+            try {
+                call.execute().use { response ->
+                    currentCoroutineContext().ensureActive()
 
-                val isPartial = response.code == 206
-                val contentLength = response.body?.contentLength() ?: -1L
-                val startOffset = if (isPartial) existingBytes else 0L
-                val totalBytes = when {
-                    contentLength > 0L -> startOffset + contentLength
-                    entity.totalBytes > 0L -> entity.totalBytes
-                    else -> -1L
-                }
-
-                val inputStream = response.body?.byteStream()
-                    ?: throw IOException("Порожнє тіло відповіді сервера")
-
-                var downloaded = startOffset
-                var windowBytes = 0L
-                var lastReportTime = System.currentTimeMillis()
-
-                FileOutputStream(partFile, isPartial).use { outputStream ->
-                    val buffer = ByteArray(32 * 1024)
-                    while (true) {
-                        val read = inputStream.read(buffer)
-                        if (read == -1) break
-                        outputStream.write(buffer, 0, read)
-                        downloaded += read
-                        windowBytes += read
-
-                        val now = System.currentTimeMillis()
-                        val elapsed = now - lastReportTime
-                        if (elapsed >= 650L) {
-                            val speed = (windowBytes * 1000L) / elapsed.coerceAtLeast(1L)
-                            downloadDao.updateProgress(
-                                id = taskId,
-                                downloadedBytes = downloaded,
-                                totalBytes = totalBytes,
-                                speedBytesPerSec = speed
-                            )
-                            windowBytes = 0L
-                            lastReportTime = now
-                        }
+                    if (response.code == 416 && existingBytes > 0L) {
+                        finalizeToGallery(entity, partFile, existingBytes)
+                        return
                     }
-                    outputStream.flush()
-                }
 
-                finalizeToGallery(entity, partFile, downloaded)
+                    if (!response.isSuccessful) {
+                        throw IOException("HTTP ${response.code}: ${response.message}")
+                    }
+
+                    val isPartial = response.code == 206
+                    val contentLength = response.body?.contentLength() ?: -1L
+                    val startOffset = if (isPartial) existingBytes else 0L
+                    val totalBytes = when {
+                        contentLength > 0L -> startOffset + contentLength
+                        entity.totalBytes > 0L -> entity.totalBytes
+                        else -> -1L
+                    }
+
+                    val inputStream = response.body?.byteStream()
+                        ?: throw IOException("Порожнє тіло відповіді сервера")
+
+                    var downloaded = startOffset
+                    var windowBytes = 0L
+                    var lastReportTime = System.currentTimeMillis()
+
+                    FileOutputStream(partFile, isPartial).use { outputStream ->
+                        val buffer = ByteArray(32 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = inputStream.read(buffer)
+                            if (read == -1) break
+                            currentCoroutineContext().ensureActive()
+                            outputStream.write(buffer, 0, read)
+                            downloaded += read
+                            windowBytes += read
+
+                            val now = System.currentTimeMillis()
+                            val elapsed = now - lastReportTime
+                            if (elapsed >= 650L) {
+                                val speed = (windowBytes * 1000L) / elapsed.coerceAtLeast(1L)
+                                downloadDao.updateProgress(
+                                    id = taskId,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = totalBytes,
+                                    speedBytesPerSec = speed
+                                )
+                                windowBytes = 0L
+                                lastReportTime = now
+                            }
+                        }
+                        outputStream.flush()
+                    }
+
+                    currentCoroutineContext().ensureActive()
+                    val latestEntity = downloadDao.getById(taskId)
+                    if (latestEntity == null || latestEntity.status == DownloadStatus.CANCELED) {
+                        runCatching { partFile.delete() }
+                        return
+                    }
+                    finalizeToGallery(latestEntity, partFile, downloaded)
+                }
+            } finally {
+                cancelHandle?.dispose()
             }
         } catch (ce: CancellationException) {
+            syncPartialBytesIfStillPresent(taskId, partFileRef)
             throw ce
         } catch (e: Exception) {
+            if (!currentCoroutineContext().isActive || activeCall?.isCanceled() == true) {
+                syncPartialBytesIfStillPresent(taskId, partFileRef)
+                throw CancellationException("Завантаження призупинено або скасовано", e)
+            }
             val message = e.localizedMessage ?: "Помилка мережі під час завантаження"
             downloadDao.updateStatus(
                 id = taskId,
@@ -338,8 +418,24 @@ class DownloadCoordinator(
                 errorMessage = message
             )
         } finally {
-            activeJobs.remove(taskId)
-            scheduleNext()
+            withContext(NonCancellable) {
+                activeJobs.remove(taskId)
+                scheduleNext()
+            }
+        }
+    }
+
+    private suspend fun syncPartialBytesIfStillPresent(taskId: String, partFile: File?) {
+        if (partFile == null) return
+        withContext(NonCancellable) {
+            runCatching {
+                val current = downloadDao.getById(taskId)
+                if (current != null && partFile.exists() &&
+                    (current.status == DownloadStatus.PAUSED || current.status == DownloadStatus.DOWNLOADING)
+                ) {
+                    downloadDao.updateDownloadedBytesOnly(taskId, partFile.length())
+                }
+            }
         }
     }
 

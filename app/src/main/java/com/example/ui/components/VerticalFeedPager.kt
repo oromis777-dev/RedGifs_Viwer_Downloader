@@ -152,9 +152,10 @@ fun VerticalFeedPager(
                         .testTag("feed_author_avatar_${item.id}")
                         .clickable { onAuthorClick(item.authorUsername) }
                 ) {
-                    if (!item.authorAvatarUrl.isNullOrBlank()) {
+                    val avatarRequest = rememberSizedImageRequest(item.authorAvatarUrl, 144, 144)
+                    if (avatarRequest != null) {
                         AsyncImage(
-                            model = item.authorAvatarUrl,
+                            model = avatarRequest,
                             contentDescription = stringResource(R.string.cd_open_creator),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
